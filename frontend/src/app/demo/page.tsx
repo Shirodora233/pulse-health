@@ -34,7 +34,7 @@ import type {
 export default function AutomatedShowcasePage() {
   const [started, setStarted] = useState(false);
   const [finished, setFinished] = useState(false);
-  const [showCaptions, setShowCaptions] = useState(true);
+  const [showCaptions, setShowCaptions] = useState(false);
   const [caption, setCaption] = useState("");
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -343,8 +343,18 @@ export default function AutomatedShowcasePage() {
   }, [resetState, schedule, showToast, streamTextIntoMessage, applyTheme]);
 
   useEffect(() => {
-    return () => clearAllTimers();
-  }, [clearAllTimers]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && started) {
+        resetState();
+        setStarted(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      clearAllTimers();
+    };
+  }, [clearAllTimers, resetState, started]);
 
   const noopAsync = async () => {};
 
@@ -423,8 +433,8 @@ export default function AutomatedShowcasePage() {
         </div>
       )}
 
-      {/* Subtle Floating Stop/Replay Corner Button (tiny, unobtrusive) */}
-      {started && !finished && (
+      {/* Subtle Floating Stop/Replay Corner Button (only shown when captions/controls enabled; Esc always stops) */}
+      {started && !finished && showCaptions && (
         <button
           type="button"
           onClick={() => {
