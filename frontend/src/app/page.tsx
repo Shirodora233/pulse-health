@@ -129,30 +129,35 @@ export default function PulseHealthApp() {
         theme: prof.theme,
       });
 
-      // Fire non-blocking Agent proactive plan advisor (Agent autonomously decides whether to pop up)
+      // Fire non-blocking Agent proactive plan advisor ONLY when viewing today (not past dates)
       const now = new Date();
-      const localTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      apiClient
-        .getProactiveSuggestion({
-          date: selectedDate,
-          module: "overview",
-          local_time: localTime,
-        })
-        .then((sug) => {
-          const typed = sug as ProactiveSuggestion;
-          if (!typed?.should_propose) {
-            setProactiveSuggestion(null);
-            return;
-          }
-          try {
-            const dismissed = sessionStorage.getItem("pulse_dismissed_suggestion");
-            if (dismissed === typed.suggestion_id) return;
-          } catch {
-            // Ignore storage errors
-          }
-          setProactiveSuggestion(typed);
-        })
-        .catch(() => {});
+      const todayIso = now.toISOString().slice(0, 10);
+      if (selectedDate === todayIso) {
+        const localTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+        apiClient
+          .getProactiveSuggestion({
+            date: todayIso,
+            module: "overview",
+            local_time: localTime,
+          })
+          .then((sug) => {
+            const typed = sug as ProactiveSuggestion;
+            if (!typed?.should_propose) {
+              setProactiveSuggestion(null);
+              return;
+            }
+            try {
+              const dismissed = sessionStorage.getItem("pulse_dismissed_suggestion");
+              if (dismissed === typed.suggestion_id) return;
+            } catch {
+              // Ignore storage errors
+            }
+            setProactiveSuggestion(typed);
+          })
+          .catch(() => {});
+      } else {
+        setProactiveSuggestion(null);
+      }
 
       // Fire non-blocking AI insight refreshes in background so page renders immediately
       if (ov.insight.needs_ai_refresh) {
