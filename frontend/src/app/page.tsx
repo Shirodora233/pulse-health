@@ -481,6 +481,7 @@ export default function PulseHealthApp() {
           quickReplies={quickReplies}
           contextModule={chatContext}
           overview={overview}
+          food={food}
           locale={locale}
           isStreaming={isStreaming}
           toolStatusText={toolStatusText}

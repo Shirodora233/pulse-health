@@ -12,11 +12,12 @@ import {
   Utensils,
   X,
 } from "lucide-react";
-import { ActivityRingsSVG } from "./Rings";
+import { ActivityRingsSVG, MacroRingSVG } from "./Rings";
 import { getDict } from "@/lib/i18n";
 import type {
   ActionCardData,
   ChatMessageItem,
+  FoodDailyResponse,
   Locale,
   OverviewResponse,
 } from "@/lib/types";
@@ -26,6 +27,7 @@ interface ChatViewProps {
   quickReplies: string[];
   contextModule: "overview" | "fitness" | "food";
   overview: OverviewResponse | null;
+  food: FoodDailyResponse | null;
   locale: Locale;
   isStreaming: boolean;
   toolStatusText: string | null;
@@ -40,6 +42,7 @@ export function ChatView({
   quickReplies,
   contextModule,
   overview,
+  food,
   locale,
   isStreaming,
   toolStatusText,
@@ -116,56 +119,108 @@ export function ChatView({
 
   return (
     <div className="flex flex-col min-h-dvh pb-36">
-      {/* Top Pinned Context Card (shrinks from main page into compact card) */}
+      {/* Top Pinned Header / Context Card */}
       <div className="sticky top-0 z-20 pt-2 pb-2 bg-[var(--bg-page)]/95 backdrop-blur-md">
-        <div className="animate-context-shrink rounded-[20px] bg-[var(--bg-card)] p-4 shadow-sm border border-[var(--border-subtle)]">
-          <div className="flex items-center justify-between mb-2.5">
+        {contextModule === "overview" ? (
+          <div className="flex items-center justify-between px-1 py-2">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF375F]"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0068DA]"
             >
               <ArrowLeft className="w-4 h-4" />
-              {contextModule === "food" ? t.food : t.fitness}
+              {t.insights}
             </button>
             <span className="text-xs text-[var(--text-muted)]">{t.today}</span>
           </div>
-
-          {overview && (
-            <div className="flex items-center justify-between gap-3">
-              <div className="grid grid-cols-3 gap-3 flex-1">
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[#FA114F]" /> {t.move}
-                  </div>
-                  <div className="text-base font-bold tabular-nums">
-                    {Math.round(overview.fitness.rings.move_kcal)}
-                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">kcal</span>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[#92E82A]" /> {t.exercise}
-                  </div>
-                  <div className="text-base font-bold tabular-nums">
-                    {overview.fitness.rings.exercise_min}
-                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">min</span>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[#00D4FF]" /> {t.stand}
-                  </div>
-                  <div className="text-base font-bold tabular-nums">
-                    {overview.fitness.rings.stand_hrs}
-                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">hrs</span>
-                  </div>
-                </div>
-              </div>
-              <ActivityRingsSVG rings={overview.fitness.rings} size={52} />
+        ) : (
+          <div className="animate-context-shrink rounded-[20px] bg-[var(--bg-card)] p-4 shadow-sm border border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between mb-2.5">
+              <button
+                type="button"
+                onClick={onBack}
+                className={`inline-flex items-center gap-1.5 text-sm font-semibold ${
+                  contextModule === "food" ? "text-[#34C759]" : "text-[#FF375F]"
+                }`}
+              >
+                <ArrowLeft className="w-4 h-4" />
+                {contextModule === "food" ? t.food : t.fitness}
+              </button>
+              <span className="text-xs text-[var(--text-muted)]">{t.today}</span>
             </div>
-          )}
-        </div>
+
+            {contextModule === "fitness" && overview && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="grid grid-cols-3 gap-3 flex-1">
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#FA114F]" /> {t.move}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {Math.round(overview.fitness.rings.move_kcal)}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">kcal</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#92E82A]" /> {t.exercise}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {overview.fitness.rings.exercise_min}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">min</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#00D4FF]" /> {t.stand}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {overview.fitness.rings.stand_hrs}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">hrs</span>
+                    </div>
+                  </div>
+                </div>
+                <ActivityRingsSVG rings={overview.fitness.rings} size={52} />
+              </div>
+            )}
+
+            {contextModule === "food" && food && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="grid grid-cols-3 gap-3 flex-1">
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#FF7043]" />{" "}
+                      {locale === "en-US" ? "Intake" : "摄入"}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {Math.round(food.totals.calories_kcal)}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">kcal</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#34C759]" /> {t.protein}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {Math.round(food.totals.protein_g)}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">g</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#2D7FF9]" /> {t.carbs}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {Math.round(food.totals.carbs_g)}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">g</span>
+                    </div>
+                  </div>
+                </div>
+                <MacroRingSVG macros={food.totals} size={52} />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Chat Messages Thread */}
