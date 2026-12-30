@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { CalendarCheck, Check, MessageCircle, Sparkles, X } from "lucide-react";
+import { CalendarCheck, Check, MessageCircle, X } from "lucide-react";
 import type { Locale, ProactiveSuggestion } from "@/lib/types";
 
 interface ProactiveSuggestionCardProps {
@@ -99,33 +99,25 @@ export function ProactiveSuggestionCard({
         <span className="w-9 h-1 rounded-full bg-[var(--bg-track)]" />
       </div>
 
-      {/* Header Row */}
+      {/* Title & Close Row */}
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0068DA] bg-[#0068DA]/10 px-2.5 py-0.5 rounded-full">
-            <Sparkles className="w-3 h-3" />
-            {suggestion.badge || (en ? "AI Suggestion" : "AI 建议")}
-          </span>
-        </div>
+        <h3 className="text-[16px] font-bold tracking-tight leading-snug text-[var(--text-primary)]">
+          {suggestion.title}
+        </h3>
         <button
           type="button"
           onClick={triggerDismiss}
           aria-label="Dismiss suggestion"
-          className="p-1 -mr-1 -mt-0.5 rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-card-soft)]"
+          className="p-1 -mr-1 -mt-0.5 rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-card-soft)] shrink-0"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Title & Reason */}
-      <div className="mt-1.5">
-        <h3 className="text-[14px] font-bold leading-snug text-[var(--text-primary)]">
-          {suggestion.title}
-        </h3>
-        <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-          {suggestion.reason}
-        </p>
-      </div>
+      {/* Reason */}
+      <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+        {suggestion.reason}
+      </p>
 
       {/* Proposed Plan Preview Chip */}
       {hasExecutableAction && action?.title && (
