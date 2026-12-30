@@ -87,7 +87,12 @@ export function FitnessView({
       </div>
 
       {/* AI Summary */}
-      <section className="px-1">
+      <section
+        key={`${data.summary.title}|${data.summary.body}`}
+        className={`px-1 animate-insight-reveal transition-opacity duration-300 ${
+          data.summary.needs_ai_refresh ? "opacity-75" : "opacity-100"
+        }`}
+      >
         <h1 className="text-[24px] font-bold tracking-tight">{data.summary.title}</h1>
         <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-secondary)]">
           {data.summary.body}

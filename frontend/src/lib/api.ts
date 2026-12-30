@@ -87,6 +87,23 @@ export class PulseApiClient {
     return this.request(`/insights/overview?date=${encodeURIComponent(dateStr)}`);
   }
 
+  async generateInsight(
+    module: "overview" | "fitness" | "food",
+    dateStr: string
+  ): Promise<{
+    module: string;
+    date: string;
+    severity: "watch" | "info" | "positive";
+    headline: string;
+    body: string;
+    needs_ai_refresh: boolean;
+  }> {
+    return this.request(
+      `/insights/generate?module=${encodeURIComponent(module)}&date=${encodeURIComponent(dateStr)}`,
+      { method: "POST" }
+    );
+  }
+
   async getFitnessDaily(dateStr: string): Promise<FitnessDailyResponse> {
     return this.request(`/fitness/daily?date=${encodeURIComponent(dateStr)}`);
   }

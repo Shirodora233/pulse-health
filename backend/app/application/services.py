@@ -288,6 +288,35 @@ class AIInsightGenerator:
         self._insight_repo = insight_repo
         self._memory_repo = memory_repo
 
+    @staticmethod
+    def _compute_hash(module: ModuleType, locale: str, facts: dict[str, Any]) -> str:
+        hash_input = json.dumps(
+            {"module": module.value, "locale": locale, "facts": facts},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        return hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:32]
+
+    async def get_instant_or_fallback(
+        self,
+        user_id: UUID,
+        target_date: date,
+        module: ModuleType,
+        locale: str,
+        facts: dict[str, Any],
+        fallback_severity: InsightSeverity,
+        fallback_headline: str,
+        fallback_body: str,
+    ) -> tuple[InsightSeverity, str, str, bool]:
+        """Never blocks on LLM: returns cached AI insight or instant placeholder + refresh flag."""
+        if not self._llm.is_live:
+            return fallback_severity, fallback_headline, fallback_body, False
+        data_hash = self._compute_hash(module, locale, facts)
+        cached = await self._insight_repo.get_cached(user_id, target_date, module)
+        if cached and cached.data_hash == data_hash:
+            return cached.severity, cached.headline, cached.body, False
+        return fallback_severity, fallback_headline, fallback_body, True
+
     async def generate_or_get(
         self,
         user_id: UUID,
@@ -302,12 +331,7 @@ class AIInsightGenerator:
         if not self._llm.is_live:
             return fallback_severity, fallback_headline, fallback_body
 
-        hash_input = json.dumps(
-            {"module": module.value, "locale": locale, "facts": facts},
-            sort_keys=True,
-            ensure_ascii=False,
-        )
-        data_hash = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:32]
+        data_hash = self._compute_hash(module, locale, facts)
 
         cached = await self._insight_repo.get_cached(user_id, target_date, module)
         if cached and cached.data_hash == data_hash:
@@ -396,8 +420,9 @@ class HealthDashboardService:
         macros = self._nutrition_eval.aggregate(meals)
         heart = self._anomaly.build_heart_summary(day_vitals, baseline_vitals)
         severity, headline, body = self._anomaly.build_overview_insight(heart, rings, locale=locale)
+        needs_ai_refresh = False
         if self._ai_insights:
-            severity, headline, body = await self._ai_insights.generate_or_get(
+            severity, headline, body, needs_ai_refresh = await self._ai_insights.get_instant_or_fallback(
                 user_id=user_id,
                 target_date=target_date,
                 module=ModuleType.OVERVIEW,
@@ -428,6 +453,7 @@ class HealthDashboardService:
                 "severity": severity.value,
                 "headline": headline,
                 "body": body,
+                "needs_ai_refresh": needs_ai_refresh,
             },
             "heart": heart.to_dict(),
             "fitness": {
@@ -478,8 +504,9 @@ class HealthDashboardService:
                 + ("核心锻炼目标已达成！" if rem_ex == 0 else f"再来一次 {rem_ex} 分钟快走即可闭合锻炼环。")
             )
 
+        needs_ai_refresh = False
         if self._ai_insights:
-            _, summary_title, summary_body = await self._ai_insights.generate_or_get(
+            _, summary_title, summary_body, needs_ai_refresh = await self._ai_insights.get_instant_or_fallback(
                 user_id=user_id,
                 target_date=target_date,
                 module=ModuleType.FITNESS,
@@ -504,7 +531,11 @@ class HealthDashboardService:
             "steps_goal": goals.steps_goal,
             "vo2_max": heart.vo2_max,
             "vo2_level": heart.vo2_level,
-            "summary": {"title": summary_title, "body": summary_body},
+            "summary": {
+                "title": summary_title,
+                "body": summary_body,
+                "needs_ai_refresh": needs_ai_refresh,
+            },
             "plans": [self._plan_to_dict(p) for p in plans],
             "workouts": [self._workout_to_dict(w) for w in workouts],
         }
@@ -519,8 +550,9 @@ class HealthDashboardService:
         title, body = self._nutrition_eval.summarize(
             totals, goals, user.display_name if user else "User", locale=locale
         )
+        needs_ai_refresh = False
         if self._ai_insights:
-            _, title, body = await self._ai_insights.generate_or_get(
+            _, title, body, needs_ai_refresh = await self._ai_insights.get_instant_or_fallback(
                 user_id=user_id,
                 target_date=target_date,
                 module=ModuleType.FOOD,
@@ -547,9 +579,84 @@ class HealthDashboardService:
                 "carbs_goal_g": goals.carbs_goal_g,
                 "fiber_goal_g": goals.fiber_goal_g,
             },
-            "summary": {"title": title, "body": body},
+            "summary": {"title": title, "body": body, "needs_ai_refresh": needs_ai_refresh},
             "plans": [self._plan_to_dict(p) for p in plans],
             "meals": [self._meal_to_dict(m) for m in meals],
+        }
+
+    async def generate_module_insight(
+        self, user_id: UUID, target_date: date, module: ModuleType, locale: str
+    ) -> dict[str, Any]:
+        """Dedicated async endpoint generating and caching fresh AI insight for a single module."""
+        user = await self._user_repo.get_by_id(user_id)
+        goals = user.profile.goals if (user and user.profile) else DailyGoals()
+        day_vitals = await self._vital_repo.list_by_date(user_id, target_date)
+        baseline_vitals = await self._vital_repo.list_by_range(
+            user_id, target_date - timedelta(days=7), target_date - timedelta(days=1)
+        )
+        workouts = await self._workout_repo.list_by_date(user_id, target_date)
+        meals = await self._meal_repo.list_by_date(user_id, target_date)
+        rings, steps = self._ring_calc.calculate(workouts, day_vitals, goals)
+        macros = self._nutrition_eval.aggregate(meals)
+        heart = self._anomaly.build_heart_summary(day_vitals, baseline_vitals)
+
+        if module == ModuleType.FITNESS:
+            rem_ex = max(goals.exercise_goal_min - rings.exercise_min, 0)
+            fb_title = "Steady Progress" if locale.startswith("en") else "稳步推进"
+            fb_body = f"{int(rings.move_kcal)} cal burned, {rem_ex} min left."
+            facts: dict[str, Any] = {
+                "rings": rings.to_dict(),
+                "steps": steps,
+                "steps_goal": goals.steps_goal,
+                "hrv_ms": heart.latest_hrv_ms,
+                "hrv_delta_ms": heart.hrv_delta_ms,
+                "workouts": [w.title for w in workouts],
+            }
+            fb_sev = InsightSeverity.INFO
+        elif module == ModuleType.FOOD:
+            fb_title, fb_body = self._nutrition_eval.summarize(
+                macros, goals, user.display_name if user else "User", locale=locale
+            )
+            facts = {
+                "display_name": user.display_name if user else "User",
+                "totals": macros.to_dict(),
+                "calorie_goal": goals.calorie_goal_kcal,
+                "protein_goal_g": goals.protein_goal_g,
+                "meals": [m.title for m in meals],
+            }
+            fb_sev = InsightSeverity.INFO
+        else:
+            module = ModuleType.OVERVIEW
+            fb_sev, fb_title, fb_body = self._anomaly.build_overview_insight(heart, rings, locale=locale)
+            facts = {
+                "heart": heart.to_dict(),
+                "rings": rings.to_dict(),
+                "steps": steps,
+                "calories_in": macros.calories_kcal,
+                "calorie_goal": goals.calorie_goal_kcal,
+            }
+
+        if self._ai_insights:
+            sev, headline, body = await self._ai_insights.generate_or_get(
+                user_id=user_id,
+                target_date=target_date,
+                module=module,
+                locale=locale,
+                facts=facts,
+                fallback_severity=fb_sev,
+                fallback_headline=fb_title,
+                fallback_body=fb_body,
+            )
+        else:
+            sev, headline, body = fb_sev, fb_title, fb_body
+
+        return {
+            "module": module.value,
+            "date": target_date.isoformat(),
+            "severity": sev.value,
+            "headline": headline,
+            "body": body,
+            "needs_ai_refresh": False,
         }
 
     async def create_workout(self, user_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:

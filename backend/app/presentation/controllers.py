@@ -228,6 +228,19 @@ class HealthController:
             locale = accept_language or user.locale
             return await self._dashboard.get_overview(user.id, self._parse_date(date_param), locale)
 
+        @router.post("/insights/generate")
+        async def _generate_insight(
+            module: str = Query(default="overview"),
+            date_param: str | None = Query(default=None, alias="date"),
+            accept_language: str | None = Header(default=None),
+            user: User = Depends(auth_dep),
+        ) -> dict[str, Any]:
+            locale = accept_language or user.locale
+            mod = ModuleType(module) if module in {m.value for m in ModuleType} else ModuleType.OVERVIEW
+            return await self._dashboard.generate_module_insight(
+                user.id, self._parse_date(date_param), mod, locale
+            )
+
         @router.get("/fitness/daily")
         async def _fitness_daily(
             date_param: str | None = Query(default=None, alias="date"),

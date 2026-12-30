@@ -121,6 +121,66 @@ export default function PulseHealthApp() {
         locale: prof.locale,
         theme: prof.theme,
       });
+
+      // Fire non-blocking AI insight refreshes in background so page renders immediately
+      if (ov.insight.needs_ai_refresh) {
+        apiClient
+          .generateInsight("overview", selectedDate)
+          .then((fresh) => {
+            setOverview((prev) =>
+              prev && prev.date === fresh.date
+                ? {
+                    ...prev,
+                    insight: {
+                      severity: fresh.severity,
+                      headline: fresh.headline,
+                      body: fresh.body,
+                      needs_ai_refresh: false,
+                    },
+                  }
+                : prev
+            );
+          })
+          .catch(() => {});
+      }
+      if (fit.summary.needs_ai_refresh) {
+        apiClient
+          .generateInsight("fitness", selectedDate)
+          .then((fresh) => {
+            setFitness((prev) =>
+              prev && prev.date === fresh.date
+                ? {
+                    ...prev,
+                    summary: {
+                      title: fresh.headline,
+                      body: fresh.body,
+                      needs_ai_refresh: false,
+                    },
+                  }
+                : prev
+            );
+          })
+          .catch(() => {});
+      }
+      if (fd.summary.needs_ai_refresh) {
+        apiClient
+          .generateInsight("food", selectedDate)
+          .then((fresh) => {
+            setFood((prev) =>
+              prev && prev.date === fresh.date
+                ? {
+                    ...prev,
+                    summary: {
+                      title: fresh.headline,
+                      body: fresh.body,
+                      needs_ai_refresh: false,
+                    },
+                  }
+                : prev
+            );
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load data";
       if (msg.toLowerCase().includes("token") || msg.includes("401")) {
@@ -386,7 +446,6 @@ export default function PulseHealthApp() {
           data={overview}
           locale={locale}
           onNavigate={setActiveTab}
-          onAskAbout={(prompt, mod) => sendChatMessage(prompt, null, mod)}
         />
       )}
 

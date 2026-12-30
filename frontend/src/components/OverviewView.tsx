@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ChevronRight, Heart, MoreHorizontal, Sparkles } from "lucide-react";
+import { ChevronRight, Heart, MoreHorizontal } from "lucide-react";
 import { ActivityRingsSVG } from "./Rings";
 import { getDict } from "@/lib/i18n";
 import type { Locale, OverviewResponse, TabView } from "@/lib/types";
@@ -10,10 +10,9 @@ interface OverviewViewProps {
   data: OverviewResponse;
   locale: Locale;
   onNavigate: (tab: TabView) => void;
-  onAskAbout: (prompt: string, module: "overview" | "fitness" | "food") => void;
 }
 
-export function OverviewView({ data, locale, onNavigate, onAskAbout }: OverviewViewProps) {
+export function OverviewView({ data, locale, onNavigate }: OverviewViewProps) {
   const t = getDict(locale);
   const { insight, heart, fitness } = data;
 
@@ -22,7 +21,12 @@ export function OverviewView({ data, locale, onNavigate, onAskAbout }: OverviewV
       {/* Proactive Insight Banner */}
       <section className="pt-2 px-1">
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div
+            key={`${insight.headline}|${insight.body}`}
+            className={`animate-insight-reveal transition-opacity duration-300 ${
+              insight.needs_ai_refresh ? "opacity-75" : "opacity-100"
+            }`}
+          >
             <h1 className="text-[28px] font-bold tracking-tight leading-tight">
               {insight.headline}
             </h1>
@@ -39,21 +43,6 @@ export function OverviewView({ data, locale, onNavigate, onAskAbout }: OverviewV
             <MoreHorizontal className="w-5 h-5" />
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            onAskAbout(
-              locale === "en-US"
-                ? "Why is my HRV lower today and what should I do?"
-                : "为什么我今天 HRV 偏低？今天应该怎么安排运动和恢复？",
-              "overview"
-            )
-          }
-          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0068DA] bg-[#0068DA]/10 px-3 py-1.5 rounded-full"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          {locale === "en-US" ? "Ask AI why" : "向 AI 追问原因"}
-        </button>
       </section>
 
       {/* Heart & Vitals Card */}

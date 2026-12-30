@@ -44,6 +44,7 @@ export interface OverviewResponse {
     severity: "watch" | "info" | "positive";
     headline: string;
     body: string;
+    needs_ai_refresh?: boolean;
   };
   heart: HeartVitalsData;
   fitness: {
@@ -93,7 +94,7 @@ export interface FitnessDailyResponse {
   steps_goal: number;
   vo2_max: number;
   vo2_level: string;
-  summary: { title: string; body: string };
+  summary: { title: string; body: string; needs_ai_refresh?: boolean };
   plans: PlanItem[];
   workouts: WorkoutItem[];
 }
@@ -126,7 +127,7 @@ export interface FoodDailyResponse {
     carbs_goal_g: number;
     fiber_goal_g: number;
   };
-  summary: { title: string; body: string };
+  summary: { title: string; body: string; needs_ai_refresh?: boolean };
   plans: PlanItem[];
   meals: MealItem[];
 }
