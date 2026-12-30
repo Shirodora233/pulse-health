@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
 .venv/
 venv/
 .pytest_cache/
@@ -13,6 +14,7 @@ node_modules/
 frontend/.next/
 frontend/out/
 frontend/.env*.local
+*.tsbuildinfo
 npm-debug.log*
 
 # Env & Secrets
