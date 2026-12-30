@@ -1,0 +1,245 @@
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+from app.domain.entities import PendingAction
+from app.domain.enums import ActionType, MemoryCategory, ModuleType
+from app.domain.repositories import (
+    BaseMealRepository,
+    BasePendingActionRepository,
+    BasePlanRepository,
+    BaseUserRepository,
+    BaseVitalRepository,
+    BaseWorkoutRepository,
+)
+from app.domain.services import (
+    AnomalyDetector,
+    CalorieEstimator,
+    NutritionBalanceEvaluator,
+    RingProgressCalculator,
+)
+from app.domain.value_objects import DailyGoals, ToolResult
+
+
+class BaseTool(ABC):
+    """Abstract base class for all Agent tools."""
+
+    name: str
+    description: str
+    requires_confirmation: bool = False
+
+    @abstractmethod
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult: ...
+
+
+class LogWorkoutTool(BaseTool):
+    """Queues a workout log as a PendingAction (HITL) with estimated calories."""
+
+    name: str = "log_workout"
+    description: str = "Queue a workout activity for user confirmation before saving."
+    requires_confirmation: bool = True
+
+    def __init__(
+        self,
+        user_repo: BaseUserRepository,
+        action_repo: BasePendingActionRepository,
+        calorie_estimator: CalorieEstimator,
+    ) -> None:
+        self._user_repo = user_repo
+        self._action_repo = action_repo
+        self._estimator = calorie_estimator
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        user = await self._user_repo.get_by_id(user_id)
+        weight_kg = user.profile.weight_kg if (user and user.profile) else 68.0
+        duration_min = int(args.get("duration_min", 20))
+        category = str(args.get("category", "walk"))
+        title = str(args.get("title", "Evening Walk"))
+        calories = float(
+            args.get(
+                "calories_kcal",
+                self._estimator.estimate_workout_calories(category, duration_min, weight_kg),
+            )
+        )
+        payload = {
+            "title": title,
+            "category": category,
+            "duration_min": duration_min,
+            "calories_kcal": round(calories, 1),
+            "distance_km": args.get("distance_km"),
+            "avg_bpm": args.get("avg_bpm"),
+        }
+        action = PendingAction.create(
+            user_id=user_id,
+            session_id=session_id,
+            action_type=ActionType.LOG_WORKOUT,
+            payload=payload,
+        )
+        await self._action_repo.create(action)
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"{title} · {duration_min} min (+{int(round(calories))} kcal)",
+            data=payload,
+            pending_action_id=str(action.id),
+            requires_confirmation=True,
+        )
+
+
+class LogMealTool(BaseTool):
+    """Queues a meal log (text or vision-estimated) as a PendingAction (HITL)."""
+
+    name: str = "log_meal"
+    description: str = "Queue a meal intake record with macros for user confirmation."
+    requires_confirmation: bool = True
+
+    def __init__(self, action_repo: BasePendingActionRepository) -> None:
+        self._action_repo = action_repo
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        payload = {
+            "title": str(args.get("title", "Balanced Meal")),
+            "meal_type": str(args.get("meal_type", "meal")),
+            "calories_kcal": round(float(args.get("calories_kcal", 450.0)), 1),
+            "protein_g": round(float(args.get("protein_g", 28.0)), 1),
+            "fat_g": round(float(args.get("fat_g", 15.0)), 1),
+            "carbs_g": round(float(args.get("carbs_g", 48.0)), 1),
+            "fiber_g": round(float(args.get("fiber_g", 7.0)), 1),
+            "image_url": args.get("image_url"),
+            "items": args.get("items", []),
+        }
+        action = PendingAction.create(
+            user_id=user_id,
+            session_id=session_id,
+            action_type=ActionType.LOG_MEAL,
+            payload=payload,
+        )
+        await self._action_repo.create(action)
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"{payload['title']} · {int(payload['calories_kcal'])} kcal",
+            data=payload,
+            pending_action_id=str(action.id),
+            requires_confirmation=True,
+        )
+
+
+class QueryHealthContextTool(BaseTool):
+    """Read-only tool retrieving live rings, heart/HRV, meals, and plans."""
+
+    name: str = "query_health_context"
+    description: str = "Read today's rings, vitals, nutrition totals, and plans."
+    requires_confirmation: bool = False
+
+    def __init__(
+        self,
+        user_repo: BaseUserRepository,
+        vital_repo: BaseVitalRepository,
+        workout_repo: BaseWorkoutRepository,
+        meal_repo: BaseMealRepository,
+        plan_repo: BasePlanRepository,
+        ring_calc: RingProgressCalculator,
+        nutrition_eval: NutritionBalanceEvaluator,
+        anomaly_detector: AnomalyDetector,
+    ) -> None:
+        self._user_repo = user_repo
+        self._vital_repo = vital_repo
+        self._workout_repo = workout_repo
+        self._meal_repo = meal_repo
+        self._plan_repo = plan_repo
+        self._ring_calc = ring_calc
+        self._nutrition_eval = nutrition_eval
+        self._anomaly_detector = anomaly_detector
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        target = date.today()
+        user = await self._user_repo.get_by_id(user_id)
+        goals = user.profile.goals if (user and user.profile) else DailyGoals()
+        day_vitals = await self._vital_repo.list_by_date(user_id, target)
+        baseline_vitals = await self._vital_repo.list_by_range(user_id, target - timedelta(days=7), target - timedelta(days=1))
+        workouts = await self._workout_repo.list_by_date(user_id, target)
+        meals = await self._meal_repo.list_by_date(user_id, target)
+        fitness_plans = await self._plan_repo.list_by_date_and_module(user_id, target, ModuleType.FITNESS)
+        food_plans = await self._plan_repo.list_by_date_and_module(user_id, target, ModuleType.FOOD)
+
+        rings, steps = self._ring_calc.calculate(workouts, day_vitals, goals)
+        macros = self._nutrition_eval.aggregate(meals)
+        heart = self._anomaly_detector.build_heart_summary(day_vitals, baseline_vitals)
+
+        data = {
+            "date": target.isoformat(),
+            "display_name": user.display_name if user else "User",
+            "rings": rings.to_dict(),
+            "steps": steps,
+            "macros": macros.to_dict(),
+            "calorie_goal": goals.calorie_goal_kcal,
+            "heart": heart.to_dict(),
+            "workout_count": len(workouts),
+            "meal_count": len(meals),
+            "fitness_plans_done": sum(1 for p in fitness_plans if p.is_completed),
+            "fitness_plans_total": len(fitness_plans),
+            "food_plans_done": sum(1 for p in food_plans if p.is_completed),
+            "food_plans_total": len(food_plans),
+        }
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary="Loaded live daily health context.",
+            data=data,
+        )
+
+
+class UpdateDailyPlanTool(BaseTool):
+    """Queues a Today's Plan adjustment as a PendingAction (HITL)."""
+
+    name: str = "update_daily_plan"
+    description: str = "Propose an updated Today's Plan item for user confirmation."
+    requires_confirmation: bool = True
+
+    def __init__(self, action_repo: BasePendingActionRepository) -> None:
+        self._action_repo = action_repo
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        payload = {
+            "module": str(args.get("module", ModuleType.FITNESS.value)),
+            "plan_date": str(args.get("plan_date", date.today().isoformat())),
+            "title": str(args.get("title", "Gentle Recovery Stretch")),
+            "subtitle": str(args.get("subtitle", "15 min · Low impact")),
+            "target_value": float(args.get("target_value", 15)),
+            "unit": str(args.get("unit", "min")),
+        }
+        action = PendingAction.create(
+            user_id=user_id,
+            session_id=session_id,
+            action_type=ActionType.UPDATE_PLAN,
+            payload=payload,
+        )
+        await self._action_repo.create(action)
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Add to Today's Plan: {payload['title']}",
+            data=payload,
+            pending_action_id=str(action.id),
+            requires_confirmation=True,
+        )
+
+
+class ToolRegistry:
+    """Registry storing and dispatching BaseTool implementations."""
+
+    def __init__(self, tools: list[BaseTool]) -> None:
+        self._tools: dict[str, BaseTool] = {tool.name: tool for tool in tools}
+
+    def get(self, name: str) -> BaseTool:
+        tool = self._tools.get(name)
+        if not tool:
+            raise ValueError(f"Unknown agent tool: {name}")
+        return tool
+
+    def list_names(self) -> list[str]:
+        return list(self._tools.keys())
