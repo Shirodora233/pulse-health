@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUp,
@@ -54,8 +54,17 @@ export function ChatView({
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isInitialMountRef = useRef(true);
+
+  useLayoutEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "instant" as ScrollBehavior });
+  }, []);
 
   useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      return;
+    }
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, quickReplies]);
 
