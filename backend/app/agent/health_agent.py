@@ -399,12 +399,34 @@ class HealthAgent:
             direct_content = ""
 
             # Bounded ReAct loop: supports chaining read-only query tools before final answer or HITL write tool
-            for _round in range(3):
+            nudged_missing_tool = False
+            for _round in range(4):
                 llm_result = await self._llm.chat_with_tools(messages_payload, schemas)
                 tool_calls = llm_result.get("tool_calls") or []
                 direct_content = llm_result.get("content") or ""
 
                 if not tool_calls:
+                    # Self-healing guard: if model promised a confirmation card in text without invoking a tool, nudge it once
+                    promised_card = bool(
+                        re.search(
+                            r"(下方卡片|确认卡片|点击确认|确认写入|Ready to add|confirm below|confirmation card)",
+                            direct_content,
+                            flags=re.IGNORECASE,
+                        )
+                    )
+                    if promised_card and not nudged_missing_tool:
+                        nudged_missing_tool = True
+                        messages_payload.append({"role": "assistant", "content": direct_content})
+                        messages_payload.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "[System Guard] You mentioned a confirmation card in text without invoking a tool. "
+                                    "You MUST call the appropriate function tool (log_workout, log_meal, or update_daily_plan) right now."
+                                ),
+                            }
+                        )
+                        continue
                     break
 
                 # Check if any tool call is a HITL write tool (requires user confirmation)
