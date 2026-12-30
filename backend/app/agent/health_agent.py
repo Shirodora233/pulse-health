@@ -320,6 +320,10 @@ class HealthAgent:
                 "Format your reply using clean Markdown (bold, lists, tables when helpful). "
                 "When presenting trends, multi-metric comparisons, or daily goal progress, you SHOULD embed 1 to 3 "
                 "Intelligent UI visual cards using fenced ```ui code blocks containing STRICT valid JSON (no comments). "
+                "IMPORTANT: NEVER use ```ui blocks to draw fake confirmation cards or pending logs! "
+                "```ui is ONLY for read-only data visualizations. "
+                "Whenever the user wants to log/record/add a workout, meal, or plan item (or asks for a confirmation card), "
+                "you MUST call the real function tool (log_workout, log_meal, or update_daily_plan) — the app automatically renders the interactive Confirm/Cancel card from your tool call.\n"
                 "Supported ```ui card schemas:\n"
                 '1. Smooth Trend Line Chart: {"type":"line_chart","title":"HRV 趋势","metric":"HRV","value":"31","unit":"ms","color":"#0068DA","points":[{"label":"12/24","value":44},{"label":"12/30","value":31}]}\n'
                 '2. Multi-Metric KPI Grid: {"type":"kpi_grid","title":"核心体征","items":[{"label":"静息心率","value":"68","unit":"bpm","delta":"典型区间","trend":"neutral"},{"label":"恢复期 HRV","value":"31","unit":"ms","delta":"↓ 15 ms","trend":"down"}]}\n'
