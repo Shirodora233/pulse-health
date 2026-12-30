@@ -4,6 +4,7 @@ from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent, MemoryManager
 from app.agent.tools import (
+    GetDailyPlansTool,
     GetRecentMealsTool,
     GetRecentWorkoutsTool,
     GetVitalsTrendTool,
@@ -120,6 +121,7 @@ class DIContainer:
                 GetRecentWorkoutsTool(self.workout_repo),
                 GetRecentMealsTool(self.meal_repo),
                 GetVitalsTrendTool(self.vital_repo),
+                GetDailyPlansTool(self.plan_repo),
             ]
         )
         self.action_manager = ActionConfirmationManager(

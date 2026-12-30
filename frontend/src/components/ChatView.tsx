@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUp,
+  CalendarCheck,
   Camera,
   Check,
   Footprints,
@@ -272,6 +273,8 @@ export function ChatView({
                       <div className="flex items-center gap-2 min-w-0">
                         {card.action_type === "log_meal" ? (
                           <Utensils className="w-4 h-4 text-[#FF9500] shrink-0" />
+                        ) : card.action_type === "update_plan" ? (
+                          <CalendarCheck className="w-4 h-4 text-[#34C759] shrink-0" />
                         ) : (
                           <Footprints className="w-4 h-4 text-[#0068DA] shrink-0" />
                         )}
@@ -279,10 +282,39 @@ export function ChatView({
                           {String(card.payload.title ?? card.summary ?? "Action")}
                         </span>
                       </div>
-                      <span className="text-xs font-bold text-[#0068DA] tabular-nums shrink-0">
-                        +{Math.round(Number(card.payload.calories_kcal ?? 0))} kcal
-                      </span>
+                      {card.action_type === "update_plan" ? (
+                        <span className="text-xs font-bold text-[#34C759] tabular-nums shrink-0">
+                          {card.payload.operation === "delete"
+                            ? locale === "en-US"
+                              ? "Delete"
+                              : "删除安排"
+                            : card.payload.operation === "toggle"
+                              ? locale === "en-US"
+                                ? "Toggle Done"
+                                : "切换完成"
+                              : card.payload.operation === "replace"
+                                ? locale === "en-US"
+                                  ? "Replace"
+                                  : "替换安排"
+                                : locale === "en-US"
+                                  ? "Add Plan"
+                                  : "新增安排"}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-bold text-[#0068DA] tabular-nums shrink-0">
+                          +{Math.round(Number(card.payload.calories_kcal ?? 0))} kcal
+                        </span>
+                      )}
                     </div>
+
+                    {card.action_type === "update_plan" && Boolean(card.payload.subtitle) && (
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {String(card.payload.subtitle)}
+                        {Number(card.payload.target_value ?? 0) > 0
+                          ? ` · ${Number(card.payload.target_value)} ${String(card.payload.unit ?? "")}`
+                          : ""}
+                      </div>
+                    )}
 
                     {card.action_type === "log_meal" && (
                       <div className="text-[11px] text-[var(--text-muted)] tabular-nums">

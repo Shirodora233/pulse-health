@@ -103,6 +103,11 @@ class BasePlanRepository(ABC):
     ) -> list[DailyPlanItem]: ...
 
     @abstractmethod
+    async def list_by_range(
+        self, user_id: UUID, start_date: date, end_date: date
+    ) -> list[DailyPlanItem]: ...
+
+    @abstractmethod
     async def replace_for_date_and_module(
         self, user_id: UUID, plan_date: date, module: ModuleType, items: list[DailyPlanItem]
     ) -> list[DailyPlanItem]: ...

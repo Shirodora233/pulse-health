@@ -246,6 +246,30 @@ class QueryHealthContextTool(BaseTool):
             "fitness_plans_total": len(fitness_plans),
             "food_plans_done": sum(1 for p in food_plans if p.is_completed),
             "food_plans_total": len(food_plans),
+            "today_plans": {
+                "fitness": [
+                    {
+                        "id": str(p.id),
+                        "title": p.title,
+                        "subtitle": p.subtitle,
+                        "target_value": p.target_value,
+                        "unit": p.unit,
+                        "is_completed": p.is_completed,
+                    }
+                    for p in fitness_plans
+                ],
+                "food": [
+                    {
+                        "id": str(p.id),
+                        "title": p.title,
+                        "subtitle": p.subtitle,
+                        "target_value": p.target_value,
+                        "unit": p.unit,
+                        "is_completed": p.is_completed,
+                    }
+                    for p in food_plans
+                ],
+            },
         }
         return ToolResult(
             tool_name=self.name,
@@ -256,10 +280,10 @@ class QueryHealthContextTool(BaseTool):
 
 
 class UpdateDailyPlanTool(BaseTool):
-    """Queues a Today's Plan adjustment as a PendingAction (HITL)."""
+    """Queues a Today's Plan add/replace/toggle/delete as a PendingAction (HITL)."""
 
     name: str = "update_daily_plan"
-    description: str = "Propose an updated Today's Plan item for user confirmation."
+    description: str = "Propose adding, replacing, toggling completion, or deleting a Today's Plan item for user confirmation."
     requires_confirmation: bool = True
 
     def openai_schema(self) -> dict[str, Any]:
@@ -267,17 +291,38 @@ class UpdateDailyPlanTool(BaseTool):
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": "Propose adding a new Today's Plan item for fitness or food.",
+                "description": (
+                    "Propose a Today's Plan change for user confirmation: "
+                    "add a new plan item, replace an existing plan item (provide plan_id or target_title), "
+                    "toggle completion status, or delete an item."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
+                        "operation": {
+                            "type": "string",
+                            "enum": ["add", "replace", "toggle", "delete"],
+                            "description": "Type of plan change (default: add)",
+                        },
                         "module": {"type": "string", "enum": ["fitness", "food"]},
-                        "title": {"type": "string"},
-                        "subtitle": {"type": "string"},
-                        "target_value": {"type": "number"},
-                        "unit": {"type": "string"},
+                        "plan_date": {
+                            "type": "string",
+                            "description": "ISO date YYYY-MM-DD (defaults to today)",
+                        },
+                        "plan_id": {
+                            "type": "string",
+                            "description": "Existing plan item ID from today_plans when replacing/toggling/deleting",
+                        },
+                        "target_title": {
+                            "type": "string",
+                            "description": "Existing plan title to match if plan_id is omitted",
+                        },
+                        "title": {"type": "string", "description": "Plan title (for add/replace)"},
+                        "subtitle": {"type": "string", "description": "Short detail (e.g. '20 min · Low impact')"},
+                        "target_value": {"type": "number", "description": "Numeric target (e.g. 20 or 450)"},
+                        "unit": {"type": "string", "description": "Unit (e.g. 'min', 'cal', 'kcal')"},
                     },
-                    "required": ["module", "title", "subtitle", "target_value", "unit"],
+                    "required": ["operation", "module"],
                 },
             },
         }
@@ -286,13 +331,20 @@ class UpdateDailyPlanTool(BaseTool):
         self._action_repo = action_repo
 
     async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        operation = str(args.get("operation", "add")).lower()
+        if operation not in {"add", "replace", "toggle", "delete"}:
+            operation = "add"
+        title = str(args.get("title") or args.get("target_title") or "Plan Item")
         payload = {
+            "operation": operation,
             "module": str(args.get("module", ModuleType.FITNESS.value)),
             "plan_date": str(args.get("plan_date", date.today().isoformat())),
-            "title": str(args.get("title", "Gentle Recovery Stretch")),
-            "subtitle": str(args.get("subtitle", "15 min · Low impact")),
-            "target_value": float(args.get("target_value", 15)),
-            "unit": str(args.get("unit", "min")),
+            "plan_id": args.get("plan_id"),
+            "target_title": args.get("target_title"),
+            "title": title,
+            "subtitle": str(args.get("subtitle", "")),
+            "target_value": float(args.get("target_value", 0)),
+            "unit": str(args.get("unit", "")),
         }
         action = PendingAction.create(
             user_id=user_id,
@@ -304,10 +356,71 @@ class UpdateDailyPlanTool(BaseTool):
         return ToolResult(
             tool_name=self.name,
             success=True,
-            summary=f"Add to Today's Plan: {payload['title']}",
+            summary=f"[{operation}] {title}",
             data=payload,
             pending_action_id=str(action.id),
             requires_confirmation=True,
+        )
+
+
+class GetDailyPlansTool(BaseTool):
+    """Read-only tool allowing the Agent to query daily plans across recent or upcoming days."""
+
+    name: str = "get_daily_plans"
+    description: str = "Fetch daily fitness and food plan items over the past/upcoming N days."
+    requires_confirmation: bool = False
+
+    def __init__(self, plan_repo: BasePlanRepository) -> None:
+        self._plan_repo = plan_repo
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Query the user's scheduled fitness and food plans for today or across recent/upcoming days.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of days to look back (1 to 14, default 7)",
+                        },
+                        "module": {
+                            "type": "string",
+                            "enum": ["all", "fitness", "food"],
+                            "description": "Filter by module (default all)",
+                        },
+                    },
+                },
+            },
+        }
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        days = max(1, min(int(args.get("days", 7)), 14))
+        mod_filter = str(args.get("module", "all")).lower()
+        end = date.today() + timedelta(days=3)
+        start = date.today() - timedelta(days=days - 1)
+        plans = await self._plan_repo.list_by_range(user_id, start, end)
+        items = [
+            {
+                "id": str(p.id),
+                "plan_date": p.plan_date.isoformat(),
+                "module": p.module.value,
+                "title": p.title,
+                "subtitle": p.subtitle,
+                "target_value": p.target_value,
+                "unit": p.unit,
+                "is_completed": p.is_completed,
+            }
+            for p in plans
+            if mod_filter == "all" or p.module.value == mod_filter
+        ]
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Found {len(items)} plan items.",
+            data={"days": days, "module": mod_filter, "count": len(items), "plans": items},
         )
 
 

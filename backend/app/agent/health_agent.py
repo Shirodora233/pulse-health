@@ -141,21 +141,70 @@ class ActionConfirmationManager:
                 "calories_kcal": meal.macros.calories_kcal,
             }
         elif action.action_type == ActionType.UPDATE_PLAN:
+            op = str(p.get("operation", "add")).lower()
             mod = ModuleType(str(p.get("module", ModuleType.FITNESS.value)))
             pdate = date.fromisoformat(str(p.get("plan_date", date.today().isoformat())))
             existing = await self._plan_repo.list_by_date_and_module(user_id, pdate, mod)
-            new_item = DailyPlanItem.create(
-                user_id=user_id,
-                plan_date=pdate,
-                module=mod,
-                title=str(p.get("title", "New Plan Item")),
-                subtitle=str(p.get("subtitle", "")),
-                target_value=float(p.get("target_value", 0)),
-                unit=str(p.get("unit", "")),
-                sort_order=len(existing),
-            )
-            await self._plan_repo.replace_for_date_and_module(user_id, pdate, mod, [*existing, new_item])
-            created_record = {"type": "plan", "id": str(new_item.id), "title": new_item.title}
+            target_id = str(p.get("plan_id") or "").strip()
+            target_title = str(p.get("target_title") or p.get("title") or "").strip().lower()
+
+            def _matches(item: DailyPlanItem) -> bool:
+                if target_id and str(item.id) == target_id:
+                    return True
+                if target_title and target_title in item.title.lower():
+                    return True
+                return False
+
+            if op == "toggle":
+                matched = next((item for item in existing if _matches(item)), None)
+                if matched:
+                    await self._plan_repo.toggle(user_id, matched.id)
+                    created_record = {"type": "plan", "operation": "toggle", "id": str(matched.id), "title": matched.title}
+                else:
+                    raise ValueError("Matching plan item not found to toggle")
+            elif op == "delete":
+                remaining = [item for item in existing if not _matches(item)]
+                await self._plan_repo.replace_for_date_and_module(user_id, pdate, mod, remaining)
+                created_record = {"type": "plan", "operation": "delete", "title": str(p.get("title") or target_title)}
+            elif op == "replace":
+                replaced = False
+                updated_list: list[DailyPlanItem] = []
+                for item in existing:
+                    if not replaced and _matches(item):
+                        item.title = str(p.get("title", item.title))
+                        item.subtitle = str(p.get("subtitle", item.subtitle))
+                        item.target_value = float(p.get("target_value", item.target_value))
+                        item.unit = str(p.get("unit", item.unit))
+                        replaced = True
+                    updated_list.append(item)
+                if not replaced:
+                    updated_list.append(
+                        DailyPlanItem.create(
+                            user_id=user_id,
+                            plan_date=pdate,
+                            module=mod,
+                            title=str(p.get("title", "Updated Plan Item")),
+                            subtitle=str(p.get("subtitle", "")),
+                            target_value=float(p.get("target_value", 0)),
+                            unit=str(p.get("unit", "")),
+                            sort_order=len(updated_list),
+                        )
+                    )
+                await self._plan_repo.replace_for_date_and_module(user_id, pdate, mod, updated_list)
+                created_record = {"type": "plan", "operation": "replace", "title": str(p.get("title", ""))}
+            else:
+                new_item = DailyPlanItem.create(
+                    user_id=user_id,
+                    plan_date=pdate,
+                    module=mod,
+                    title=str(p.get("title", "New Plan Item")),
+                    subtitle=str(p.get("subtitle", "")),
+                    target_value=float(p.get("target_value", 0)),
+                    unit=str(p.get("unit", "")),
+                    sort_order=len(existing),
+                )
+                await self._plan_repo.replace_for_date_and_module(user_id, pdate, mod, [*existing, new_item])
+                created_record = {"type": "plan", "operation": "add", "id": str(new_item.id), "title": new_item.title}
 
         await self._action_repo.update(action)
         return action, created_record
@@ -185,6 +234,7 @@ class HealthAgent:
         "get_vitals_trend": ("正在翻看你近几天的体征变化...", "Looking through your recent vitals trend..."),
         "get_recent_meals": ("正在核对你最近的饮食记录...", "Checking your recent meal logs..."),
         "get_recent_workouts": ("正在翻找你最近的运动记录...", "Reviewing your recent workouts..."),
+        "get_daily_plans": ("正在翻看你的今日与近期健康安排...", "Checking your daily health plans..."),
     }
 
     def __init__(
@@ -331,8 +381,8 @@ class HealthAgent:
                 '4. Macro/Metric Bar List: {"type":"bar_list","title":"今日营养分布","items":[{"label":"蛋白质","value":96,"target":130,"unit":"g","color":"#34C759"}]}\n'
                 "Today's live summary (including today_heart_samples with intra-day timestamps) is pre-injected below. "
                 "CRITICAL: Always treat Today's Live Summary as the single source of truth; if earlier conversation messages mention outdated numbers from before a data refresh, ignore the old numbers and use Today's Live Summary. "
-                "If the user asks about multi-day trends, past days, or specific meal/workout details, "
-                "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts). "
+                "If the user asks about multi-day trends, past days, or specific meal/workout/plan details, "
+                "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts, get_daily_plans). "
                 "When the user wants to log a workout, log a meal, or add to Today's Plan, "
                 "you MUST call the write tool (log_workout, log_meal, or update_daily_plan) with realistic estimates.\n"
                 f"Today's Live Summary: {json.dumps(ctx, ensure_ascii=False)}\n"

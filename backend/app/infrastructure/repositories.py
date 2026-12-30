@@ -457,6 +457,24 @@ class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
             rows = (await session.execute(stmt)).scalars().all()
             return [self._to_entity(r) for r in rows]
 
+    async def list_by_range(
+        self, user_id: UUID, start_date: date, end_date: date
+    ) -> list[DailyPlanItem]:
+        async with self._session_factory() as session:
+            stmt = (
+                select(DailyPlanModel)
+                .where(
+                    and_(
+                        DailyPlanModel.user_id == str(user_id),
+                        DailyPlanModel.plan_date >= start_date,
+                        DailyPlanModel.plan_date <= end_date,
+                    )
+                )
+                .order_by(DailyPlanModel.plan_date.desc(), DailyPlanModel.sort_order.asc())
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+            return [self._to_entity(r) for r in rows]
+
     async def replace_for_date_and_module(
         self, user_id: UUID, plan_date: date, module: ModuleType, items: list[DailyPlanItem]
     ) -> list[DailyPlanItem]:
