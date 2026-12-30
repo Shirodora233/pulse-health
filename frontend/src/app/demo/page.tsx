@@ -343,6 +343,10 @@ export default function AutomatedShowcasePage() {
   }, [resetState, schedule, showToast, streamTextIntoMessage, applyTheme]);
 
   useEffect(() => {
+    return () => clearAllTimers();
+  }, [clearAllTimers]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && started) {
         resetState();
@@ -350,11 +354,8 @@ export default function AutomatedShowcasePage() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      clearAllTimers();
-    };
-  }, [clearAllTimers, resetState, started]);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [resetState, started]);
 
   const noopAsync = async () => {};
 
