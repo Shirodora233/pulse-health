@@ -43,6 +43,7 @@ export default function PulseHealthApp() {
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatusText, setToolStatusText] = useState<string | null>(null);
+  const [isOpeningChat, setIsOpeningChat] = useState(false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -323,6 +324,18 @@ export default function PulseHealthApp() {
     );
   }
 
+  const openChatWithTransition = useCallback(() => {
+    if (activeTab === "chat" || isOpeningChat) return;
+    const mod: "overview" | "fitness" | "food" =
+      activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : "overview";
+    setChatContext(mod);
+    setIsOpeningChat(true);
+    setTimeout(() => {
+      setActiveTab("chat");
+      setIsOpeningChat(false);
+    }, 180);
+  }, [activeTab, isOpeningChat]);
+
   function handleLogout() {
     localStorage.removeItem("pulse_token");
     apiClient.setToken(null);
@@ -414,47 +427,53 @@ export default function PulseHealthApp() {
         </div>
       )}
 
-      {activeTab === "overview" && overview && (
-        <OverviewView
-          data={overview}
-          locale={locale}
-          onNavigate={setActiveTab}
-        />
-      )}
+      <div
+        className={`transition-all duration-200 ease-out origin-top ${
+          isOpeningChat ? "scale-[0.92] -translate-y-4 opacity-30" : "scale-100 translate-y-0 opacity-100"
+        }`}
+      >
+        {activeTab === "overview" && overview && (
+          <OverviewView
+            data={overview}
+            locale={locale}
+            onNavigate={setActiveTab}
+          />
+        )}
 
-      {activeTab === "fitness" && fitness && (
-        <FitnessView
-          data={fitness}
-          selectedDate={selectedDate}
-          locale={locale}
-          onSelectDate={setSelectedDate}
-          onTogglePlan={async (id) => {
-            await apiClient.togglePlan(id);
-            await refreshAllData();
-          }}
-          onAddWorkout={async (payload) => {
-            await apiClient.createWorkout(payload);
-            await refreshAllData();
-          }}
-        />
-      )}
+        {activeTab === "fitness" && fitness && (
+          <FitnessView
+            data={fitness}
+            selectedDate={selectedDate}
+            locale={locale}
+            onSelectDate={setSelectedDate}
+            onTogglePlan={async (id) => {
+              await apiClient.togglePlan(id);
+              await refreshAllData();
+            }}
+            onAddWorkout={async (payload) => {
+              await apiClient.createWorkout(payload);
+              await refreshAllData();
+            }}
+          />
+        )}
 
-      {activeTab === "food" && food && (
-        <FoodView
-          data={food}
-          selectedDate={selectedDate}
-          locale={locale}
-          onSelectDate={setSelectedDate}
-          onTogglePlan={async (id) => {
-            await apiClient.togglePlan(id);
-            await refreshAllData();
-          }}
-          onAddMeal={async (payload) => {
-            await apiClient.createMeal(payload);
-            await refreshAllData();
-          }}
-        />
-      )}
+        {activeTab === "food" && food && (
+          <FoodView
+            data={food}
+            selectedDate={selectedDate}
+            locale={locale}
+            onSelectDate={setSelectedDate}
+            onTogglePlan={async (id) => {
+              await apiClient.togglePlan(id);
+              await refreshAllData();
+            }}
+            onAddMeal={async (payload) => {
+              await apiClient.createMeal(payload);
+              await refreshAllData();
+            }}
+          />
+        )}
+      </div>
 
       {activeTab === "chat" && (
         <ChatView
@@ -508,13 +527,9 @@ export default function PulseHealthApp() {
           activeTab={activeTab}
           overview={overview}
           locale={locale}
+          isOpeningChat={isOpeningChat}
           onSelectTab={setActiveTab}
-          onOpenChat={() => {
-            const mod: "overview" | "fitness" | "food" =
-              activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : "overview";
-            setChatContext(mod);
-            setActiveTab("chat");
-          }}
+          onOpenChat={openChatWithTransition}
           onQuickSend={(text, img) => sendChatMessage(text, img)}
           onReadonlyToast={showToast}
         />

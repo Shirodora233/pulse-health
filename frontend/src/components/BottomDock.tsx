@@ -10,6 +10,7 @@ interface BottomDockProps {
   activeTab: TabView;
   overview: OverviewResponse | null;
   locale: Locale;
+  isOpeningChat?: boolean;
   onSelectTab: (tab: TabView) => void;
   onOpenChat: () => void;
   onQuickSend: (text: string, imageFile?: File | null) => void;
@@ -20,6 +21,7 @@ export function BottomDock({
   activeTab,
   overview,
   locale,
+  isOpeningChat = false,
   onSelectTab,
   onOpenChat,
   onQuickSend,
@@ -74,7 +76,9 @@ export function BottomDock({
         {/* Floating AI Input Pill */}
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-2 rounded-full bg-[var(--bg-card)] px-3 py-2 shadow-md border border-[var(--border-subtle)]"
+          className={`flex items-center gap-2 rounded-full bg-[var(--bg-card)] px-3 py-2 shadow-md border border-[var(--border-subtle)] transition-transform duration-200 ease-out ${
+            isOpeningChat ? "translate-y-14 border-[#0068DA]/70" : "translate-y-0"
+          }`}
         >
           <Sparkles className="w-5 h-5 text-[#0068DA] shrink-0 ml-1" />
           <input
@@ -124,7 +128,11 @@ export function BottomDock({
         </form>
 
         {/* Horizontal Module Pill Dock */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <div
+          className={`flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 transition-all duration-200 ease-out ${
+            isOpeningChat ? "translate-y-8 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
+          }`}
+        >
           <button
             type="button"
             onClick={() => onSelectTab("overview")}

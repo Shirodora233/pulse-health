@@ -107,9 +107,9 @@ export function ChatView({
 
   return (
     <div className="flex flex-col min-h-dvh pb-36">
-      {/* Top Pinned Context Card (matches assistant_chat prototype) */}
+      {/* Top Pinned Context Card (shrinks from main page into compact card) */}
       <div className="sticky top-0 z-20 pt-2 pb-2 bg-[var(--bg-page)]/95 backdrop-blur-md">
-        <div className="rounded-[20px] bg-[var(--bg-card)] p-4 shadow-sm border border-[var(--border-subtle)]">
+        <div className="animate-context-shrink rounded-[20px] bg-[var(--bg-card)] p-4 shadow-sm border border-[var(--border-subtle)]">
           <div className="flex items-center justify-between mb-2.5">
             <button
               type="button"
@@ -160,7 +160,7 @@ export function ChatView({
       </div>
 
       {/* Chat Messages Thread */}
-      <div className="flex-1 space-y-3.5 py-3">
+      <div className="flex-1 space-y-3.5 py-3 animate-chat-thread">
         {messages.length === 0 && (
           <div className="text-center py-8 px-4 text-sm text-[var(--text-muted)]">
             {locale === "en-US"
@@ -286,7 +286,7 @@ export function ChatView({
 
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-2 rounded-full bg-[var(--bg-card)] px-3 py-2 shadow-md border-2 border-[#0068DA]/70"
+            className="animate-chatbar-descend flex items-center gap-2 rounded-full bg-[var(--bg-card)] px-3 py-2 shadow-md border-2 border-[#0068DA]/70"
           >
             <Sparkles className="w-5 h-5 text-[#0068DA] shrink-0 ml-1" />
             <input
