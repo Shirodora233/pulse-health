@@ -39,6 +39,7 @@ export const DEMO_INITIAL_OVERVIEW: OverviewResponse = {
       move_ratio: 0.813,
       exercise_min: 22,
       exercise_goal: 30,
+      exercise_ratio: 0.733,
       stand_hrs: 9,
       stand_goal: 12,
       stand_ratio: 0.75,
