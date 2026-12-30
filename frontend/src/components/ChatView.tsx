@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { ActivityRingsSVG, MacroRingSVG } from "./Rings";
+import { RichMessageRenderer } from "./RichMessageRenderer";
 import { getDict } from "@/lib/i18n";
 import type {
   ActionCardData,
@@ -245,7 +246,9 @@ export function ChatView({
                 </div>
               )}
               <div
-                className={`max-w-[82%] rounded-[20px] px-4 py-3 text-[14px] leading-relaxed shadow-xs ${
+                className={`${
+                  !isUser && msg.content.includes("```ui") ? "max-w-[90%] w-full" : "max-w-[84%]"
+                } rounded-[20px] px-4 py-3 text-[14px] leading-relaxed shadow-xs ${
                   isUser
                     ? "bg-[#0068DA] text-white rounded-br-md"
                     : "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-bl-md"
@@ -260,7 +263,7 @@ export function ChatView({
                     </span>
                   </div>
                 )}
-                {msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>}
+                {msg.content && <RichMessageRenderer content={msg.content} isUser={isUser} />}
 
                 {/* HITL Structured Action Confirmation Card */}
                 {card && (

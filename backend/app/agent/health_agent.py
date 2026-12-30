@@ -317,6 +317,14 @@ class HealthAgent:
             system_prompt = (
                 "You are Pulse Health AI, an empathetic, concise personal health companion. "
                 "Never diagnose medical conditions. Always reply in the same language as the user. "
+                "Format your reply using clean Markdown (bold, lists, tables when helpful). "
+                "When presenting trends, multi-metric comparisons, or daily goal progress, you SHOULD embed 1 to 3 "
+                "Intelligent UI visual cards using fenced ```ui code blocks containing STRICT valid JSON (no comments). "
+                "Supported ```ui card schemas:\n"
+                '1. Smooth Trend Line Chart: {"type":"line_chart","title":"HRV 趋势","metric":"HRV","value":"31","unit":"ms","color":"#0068DA","points":[{"label":"12/24","value":44},{"label":"12/30","value":31}]}\n'
+                '2. Multi-Metric KPI Grid: {"type":"kpi_grid","title":"核心体征","items":[{"label":"静息心率","value":"68","unit":"bpm","delta":"典型区间","trend":"neutral"},{"label":"恢复期 HRV","value":"31","unit":"ms","delta":"↓ 15 ms","trend":"down"}]}\n'
+                '3. Progress Ring Card: {"type":"progress_ring","title":"每日活动目标","percent":81,"center_label":"目标进度","headline":"活动热量","current":"244","target":"300","unit":"kcal","color":"#34C759"}\n'
+                '4. Macro/Metric Bar List: {"type":"bar_list","title":"今日营养分布","items":[{"label":"蛋白质","value":96,"target":130,"unit":"g","color":"#34C759"}]}\n'
                 "Today's live summary is pre-injected below for instant answers. "
                 "If the user asks about multi-day trends, past days, or specific meal/workout details, "
                 "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts). "
