@@ -61,6 +61,9 @@ class BaseWorkoutRepository(ABC):
     async def list_by_date(self, user_id: UUID, target_date: date) -> list[WorkoutLog]: ...
 
     @abstractmethod
+    async def list_by_range(self, user_id: UUID, start_date: date, end_date: date) -> list[WorkoutLog]: ...
+
+    @abstractmethod
     async def update(self, workout: WorkoutLog) -> WorkoutLog: ...
 
     @abstractmethod
@@ -79,6 +82,9 @@ class BaseMealRepository(ABC):
 
     @abstractmethod
     async def list_by_date(self, user_id: UUID, target_date: date) -> list[MealLog]: ...
+
+    @abstractmethod
+    async def list_by_range(self, user_id: UUID, start_date: date, end_date: date) -> list[MealLog]: ...
 
     @abstractmethod
     async def update(self, meal: MealLog) -> MealLog: ...

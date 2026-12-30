@@ -3,6 +3,9 @@ from __future__ import annotations
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent, MemoryManager
 from app.agent.tools import (
+    GetRecentMealsTool,
+    GetRecentWorkoutsTool,
+    GetVitalsTrendTool,
     LogMealTool,
     LogWorkoutTool,
     QueryHealthContextTool,
@@ -113,6 +116,9 @@ class DIContainer:
                     self.anomaly_detector,
                 ),
                 UpdateDailyPlanTool(self.action_repo),
+                GetRecentWorkoutsTool(self.workout_repo),
+                GetRecentMealsTool(self.meal_repo),
+                GetVitalsTrendTool(self.vital_repo),
             ]
         )
         self.action_manager = ActionConfirmationManager(

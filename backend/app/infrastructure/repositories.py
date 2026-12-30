@@ -275,7 +275,11 @@ class SqlAlchemyWorkoutRepository(SqlAlchemyRepositoryBase, BaseWorkoutRepositor
             return self._to_entity(row)
 
     async def list_by_date(self, user_id: UUID, target_date: date) -> list[WorkoutLog]:
-        start_dt, end_dt = self.day_bounds(target_date)
+        return await self.list_by_range(user_id, target_date, target_date)
+
+    async def list_by_range(self, user_id: UUID, start_date: date, end_date: date) -> list[WorkoutLog]:
+        start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        end_dt = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
         async with self._session_factory() as session:
             stmt = (
                 select(WorkoutLogModel)
@@ -364,7 +368,11 @@ class SqlAlchemyMealRepository(SqlAlchemyRepositoryBase, BaseMealRepository):
             return self._to_entity(row)
 
     async def list_by_date(self, user_id: UUID, target_date: date) -> list[MealLog]:
-        start_dt, end_dt = self.day_bounds(target_date)
+        return await self.list_by_range(user_id, target_date, target_date)
+
+    async def list_by_range(self, user_id: UUID, start_date: date, end_date: date) -> list[MealLog]:
+        start_dt = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        end_dt = datetime.combine(end_date, time.max, tzinfo=timezone.utc)
         async with self._session_factory() as session:
             stmt = (
                 select(MealLogModel)

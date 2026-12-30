@@ -290,16 +290,18 @@ class HealthAgent:
             yield AgentEvent("done", {})
             return
 
-        # 4. Live LLM Native Function Calling Path (deepseek-flash / OpenAI-compatible)
+        # 4. Live LLM Native Function Calling Path (Pre-injected Today Context + Multi-turn Read/Write Tools)
         if self._llm.is_live:
             mem_text = "; ".join(m.content for m in memories) if memories else ("None yet" if en else "暂无")
             system_prompt = (
                 "You are Pulse Health AI, an empathetic, concise personal health companion. "
                 "Never diagnose medical conditions. Always reply in the same language as the user. "
-                "Use exact numbers from the live user context below. "
+                "Today's live summary is pre-injected below for instant answers. "
+                "If the user asks about multi-day trends, past days, or specific meal/workout details, "
+                "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts). "
                 "When the user wants to log a workout, log a meal, or add to Today's Plan, "
-                "you MUST call the appropriate tool (log_workout, log_meal, or update_daily_plan) with realistic estimates.\n"
-                f"Live Health Context: {json.dumps(ctx, ensure_ascii=False)}\n"
+                "you MUST call the write tool (log_workout, log_meal, or update_daily_plan) with realistic estimates.\n"
+                f"Today's Live Summary: {json.dumps(ctx, ensure_ascii=False)}\n"
                 f"User Long-Term Memory: {mem_text}\n"
                 f"Active Module: {context_module.value}"
             )
@@ -309,19 +311,34 @@ class HealthAgent:
                 if h.role in (ChatRole.USER, ChatRole.ASSISTANT):
                     messages_payload.append({"role": h.role.value, "content": h.content})
 
-            llm_result = await self._llm.chat_with_tools(messages_payload, self._tools.openai_schemas())
-            tool_calls = llm_result.get("tool_calls") or []
+            schemas = self._tools.openai_schemas()
+            direct_content = ""
 
-            if tool_calls:
-                first_call = tool_calls[0]
-                fn_name = first_call.get("function", {}).get("name", "")
-                raw_args = first_call.get("function", {}).get("arguments", "{}")
-                try:
-                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-                except json.JSONDecodeError:
-                    parsed_args = {}
+            # Bounded ReAct loop: supports chaining read-only query tools before final answer or HITL write tool
+            for _round in range(3):
+                llm_result = await self._llm.chat_with_tools(messages_payload, schemas)
+                tool_calls = llm_result.get("tool_calls") or []
+                direct_content = llm_result.get("content") or ""
 
-                if fn_name in self._tools.list_names():
+                if not tool_calls:
+                    break
+
+                # Check if any tool call is a HITL write tool (requires user confirmation)
+                write_call = None
+                for call in tool_calls:
+                    fn = call.get("function", {}).get("name", "")
+                    if fn in self._tools.list_names() and self._tools.get(fn).requires_confirmation:
+                        write_call = call
+                        break
+
+                if write_call:
+                    fn_name = write_call.get("function", {}).get("name", "")
+                    raw_args = write_call.get("function", {}).get("arguments", "{}")
+                    try:
+                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                    except json.JSONDecodeError:
+                        parsed_args = {}
+
                     tool_res = await self._tools.get(fn_name).execute(user_id, session_id, parsed_args)
                     confirm_prompt = (
                         f"You just queued a pending action ({fn_name}): {json.dumps(tool_res.data, ensure_ascii=False)}. "
@@ -371,8 +388,37 @@ class HealthAgent:
                     yield AgentEvent("done", {})
                     return
 
-            # No tool call: stream live contextual reply
-            direct_content = llm_result.get("content") or ""
+                # Otherwise execute all read-only query tools and feed observations back to LLM
+                messages_payload.append(
+                    {
+                        "role": "assistant",
+                        "content": direct_content,
+                        "tool_calls": tool_calls,
+                    }
+                )
+                for call in tool_calls:
+                    call_id = call.get("id", "call_read")
+                    fn_name = call.get("function", {}).get("name", "")
+                    raw_args = call.get("function", {}).get("arguments", "{}")
+                    try:
+                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                    except json.JSONDecodeError:
+                        parsed_args = {}
+                    if fn_name in self._tools.list_names():
+                        yield AgentEvent("tool_call", {"tool": fn_name, "args": parsed_args})
+                        tool_res = await self._tools.get(fn_name).execute(user_id, session_id, parsed_args)
+                        obs_content = json.dumps(tool_res.data, ensure_ascii=False)
+                    else:
+                        obs_content = json.dumps({"error": f"Unknown tool {fn_name}"})
+                    messages_payload.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "content": obs_content,
+                        }
+                    )
+
+            # Stream final synthesized response
             if direct_content:
                 for idx in range(0, len(direct_content), 16):
                     yield AgentEvent("text_delta", {"delta": direct_content[idx : idx + 16]})
@@ -380,16 +426,16 @@ class HealthAgent:
             else:
                 full_parts = []
                 async for delta in self._llm.stream_text(
-                    [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_message}]
+                    [m for m in messages_payload if m.get("role") in ("system", "user", "assistant") and m.get("content")]
                 ):
                     full_parts.append(delta)
                     yield AgentEvent("text_delta", {"delta": delta})
                 final_text = "".join(full_parts)
 
             quick_replies = (
-                ["Log a 20 min evening walk", "How are my macros today?", "Why is my HRV lower?"]
+                ["Log a 20 min evening walk", "Show my 7-day HRV trend", "What did I eat today?"]
                 if en
-                else ["记录 20 分钟晚间散步", "我今天营养达标吗？", "今天适合做什么运动？"]
+                else ["记录 20 分钟晚间散步", "看下我近 7 天 HRV 趋势", "我今天具体吃了什么？"]
             )
             yield AgentEvent("quick_replies", {"items": quick_replies})
             await self._chat_repo.add_message(

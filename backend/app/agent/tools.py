@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from datetime import date, timedelta
+from statistics import mean
 from typing import Any
 from uuid import UUID
 
 from app.domain.entities import PendingAction
-from app.domain.enums import ActionType, MemoryCategory, ModuleType
+from app.domain.enums import ActionType, MemoryCategory, MetricType, ModuleType
 from app.domain.repositories import (
     BaseMealRepository,
     BasePendingActionRepository,
@@ -294,6 +296,187 @@ class UpdateDailyPlanTool(BaseTool):
             data=payload,
             pending_action_id=str(action.id),
             requires_confirmation=True,
+        )
+
+
+class GetRecentWorkoutsTool(BaseTool):
+    """Read-only tool allowing the Agent to query detailed workout history over recent days."""
+
+    name: str = "get_recent_workouts"
+    description: str = "Fetch detailed workout logs over the past N days (1-30)."
+    requires_confirmation: bool = False
+
+    def __init__(self, workout_repo: BaseWorkoutRepository) -> None:
+        self._workout_repo = workout_repo
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Query the user's detailed workout history for the last N days (e.g. specific sessions, durations, calories, distances).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of days to look back (1 to 30, default 7)",
+                        }
+                    },
+                },
+            },
+        }
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        days = max(1, min(int(args.get("days", 7)), 30))
+        end = date.today()
+        start = end - timedelta(days=days - 1)
+        workouts = await self._workout_repo.list_by_range(user_id, start, end)
+        items = [
+            {
+                "date": w.logged_at.date().isoformat(),
+                "title": w.title,
+                "category": w.category,
+                "duration_min": w.duration_min,
+                "calories_kcal": w.calories_kcal,
+                "distance_km": w.distance_km,
+                "avg_bpm": w.avg_bpm,
+            }
+            for w in workouts
+        ]
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Found {len(items)} workouts in the last {days} days.",
+            data={"days": days, "count": len(items), "workouts": items},
+        )
+
+
+class GetRecentMealsTool(BaseTool):
+    """Read-only tool allowing the Agent to query detailed meal logs and daily calorie totals."""
+
+    name: str = "get_recent_meals"
+    description: str = "Fetch detailed meal logs and daily macro totals over the past N days (1-30)."
+    requires_confirmation: bool = False
+
+    def __init__(self, meal_repo: BaseMealRepository) -> None:
+        self._meal_repo = meal_repo
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Query the user's detailed meal records and daily nutrition totals for the last N days.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of days to look back (1 to 30, default 7)",
+                        }
+                    },
+                },
+            },
+        }
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        days = max(1, min(int(args.get("days", 7)), 30))
+        end = date.today()
+        start = end - timedelta(days=days - 1)
+        meals = await self._meal_repo.list_by_range(user_id, start, end)
+        daily_kcal: dict[str, float] = defaultdict(float)
+        items = []
+        for m in meals:
+            day_key = m.logged_at.date().isoformat()
+            daily_kcal[day_key] = round(daily_kcal[day_key] + m.macros.calories_kcal, 1)
+            items.append(
+                {
+                    "date": day_key,
+                    "title": m.title,
+                    "meal_type": m.meal_type,
+                    "calories_kcal": m.macros.calories_kcal,
+                    "protein_g": m.macros.protein_g,
+                    "fat_g": m.macros.fat_g,
+                    "carbs_g": m.macros.carbs_g,
+                    "fiber_g": m.macros.fiber_g,
+                }
+            )
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Found {len(items)} meals in the last {days} days.",
+            data={
+                "days": days,
+                "count": len(items),
+                "daily_calories": dict(sorted(daily_kcal.items())),
+                "meals": items,
+            },
+        )
+
+
+class GetVitalsTrendTool(BaseTool):
+    """Read-only tool allowing the Agent to query multi-day biometric trends."""
+
+    name: str = "get_vitals_trend"
+    description: str = "Fetch daily min/avg/max trend for a biometric metric over the past N days."
+    requires_confirmation: bool = False
+
+    def __init__(self, vital_repo: BaseVitalRepository) -> None:
+        self._vital_repo = vital_repo
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Query multi-day daily trend (min, avg, max) for HRV, heart rate, steps, VO2 max, sleep score, or readiness score.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "metric_type": {
+                            "type": "string",
+                            "enum": ["hrv", "heart_rate", "steps", "vo2_max", "sleep_score", "readiness_score"],
+                        },
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of days to look back (1 to 30, default 7)",
+                        },
+                    },
+                    "required": ["metric_type"],
+                },
+            },
+        }
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        metric_raw = str(args.get("metric_type", "hrv")).lower()
+        metric = MetricType(metric_raw) if metric_raw in {m.value for m in MetricType} else MetricType.HRV
+        days = max(1, min(int(args.get("days", 7)), 30))
+        end = date.today()
+        start = end - timedelta(days=days - 1)
+        records = await self._vital_repo.list_by_range(user_id, start, end)
+
+        grouped: dict[str, list[float]] = defaultdict(list)
+        unit = ""
+        for r in records:
+            if r.metric_type == metric:
+                grouped[r.recorded_at.date().isoformat()].append(r.value)
+                unit = r.unit
+
+        trend = [
+            {
+                "date": d,
+                "min": round(min(vals), 1),
+                "avg": round(mean(vals), 1),
+                "max": round(max(vals), 1),
+            }
+            for d, vals in sorted(grouped.items())
+        ]
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Loaded {len(trend)} daily points for {metric.value}.",
+            data={"metric_type": metric.value, "unit": unit, "days": days, "trend": trend},
         )
 
 
