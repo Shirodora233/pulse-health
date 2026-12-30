@@ -219,6 +219,17 @@ class QueryHealthContextTool(BaseTool):
         rings, steps = self._ring_calc.calculate(workouts, day_vitals, goals)
         macros = self._nutrition_eval.aggregate(meals)
         heart = self._anomaly_detector.build_heart_summary(day_vitals, baseline_vitals)
+        hr_samples = sorted(
+            [v for v in day_vitals if v.metric_type == MetricType.HEART_RATE],
+            key=lambda x: x.recorded_at,
+        )
+        today_heart_samples = [
+            {
+                "time": (v.recorded_at + timedelta(hours=8)).strftime("%H:%M"),
+                "bpm": int(round(v.value)),
+            }
+            for v in hr_samples
+        ]
 
         data = {
             "date": target.isoformat(),
@@ -228,6 +239,7 @@ class QueryHealthContextTool(BaseTool):
             "macros": macros.to_dict(),
             "calorie_goal": goals.calorie_goal_kcal,
             "heart": heart.to_dict(),
+            "today_heart_samples": today_heart_samples,
             "workout_count": len(workouts),
             "meal_count": len(meals),
             "fitness_plans_done": sum(1 for p in fitness_plans if p.is_completed),
@@ -472,11 +484,29 @@ class GetVitalsTrendTool(BaseTool):
             }
             for d, vals in sorted(grouped.items())
         ]
+        intraday_samples = (
+            [
+                {
+                    "time": (r.recorded_at + timedelta(hours=8)).strftime("%H:%M"),
+                    "value": round(r.value, 1),
+                }
+                for r in records
+                if r.metric_type == metric
+            ]
+            if days == 1
+            else []
+        )
         return ToolResult(
             tool_name=self.name,
             success=True,
             summary=f"Loaded {len(trend)} daily points for {metric.value}.",
-            data={"metric_type": metric.value, "unit": unit, "days": days, "trend": trend},
+            data={
+                "metric_type": metric.value,
+                "unit": unit,
+                "days": days,
+                "trend": trend,
+                "intraday_samples": intraday_samples,
+            },
         )
 
 

@@ -325,7 +325,8 @@ class HealthAgent:
                 '2. Multi-Metric KPI Grid: {"type":"kpi_grid","title":"核心体征","items":[{"label":"静息心率","value":"68","unit":"bpm","delta":"典型区间","trend":"neutral"},{"label":"恢复期 HRV","value":"31","unit":"ms","delta":"↓ 15 ms","trend":"down"}]}\n'
                 '3. Progress Ring Card: {"type":"progress_ring","title":"每日活动目标","percent":81,"center_label":"目标进度","headline":"活动热量","current":"244","target":"300","unit":"kcal","color":"#34C759"}\n'
                 '4. Macro/Metric Bar List: {"type":"bar_list","title":"今日营养分布","items":[{"label":"蛋白质","value":96,"target":130,"unit":"g","color":"#34C759"}]}\n'
-                "Today's live summary is pre-injected below for instant answers. "
+                "Today's live summary (including today_heart_samples with intra-day timestamps) is pre-injected below. "
+                "CRITICAL: Always treat Today's Live Summary as the single source of truth; if earlier conversation messages mention outdated numbers from before a data refresh, ignore the old numbers and use Today's Live Summary. "
                 "If the user asks about multi-day trends, past days, or specific meal/workout details, "
                 "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts). "
                 "When the user wants to log a workout, log a meal, or add to Today's Plan, "

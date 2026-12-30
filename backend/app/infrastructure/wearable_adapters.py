@@ -28,7 +28,7 @@ class SimulatedWearableAdapter(BaseWearableAdapter):
 
             # Baseline 6 previous days
             hrv_val = 44.0 + (offset % 3) * 2.0
-            hr_samples = [52.0, 66.0, 74.0, 98.0]
+            hr_samples = [52.0, 62.0, 68.0, 74.0, 98.0, 72.0]
             steps_val = 4820.0 + (offset * 420)
             stand_val = 11.0
             sleep_score = 78.0
@@ -37,28 +37,34 @@ class SimulatedWearableAdapter(BaseWearableAdapter):
             if is_today:
                 if scenario == "hrv_watch":
                     hrv_val = 31.0
-                    hr_samples = [46.0, 68.0, 71.0, 115.0, 93.0]
+                    hr_samples = [50.0, 58.0, 68.0, 76.0, 108.0, 84.0, 74.0, 93.0]
                     steps_val = 2401.0
                     stand_val = 9.0
                     sleep_score = 74.0
                     readiness_score = 7.0
                 elif scenario == "high_intensity":
                     hrv_val = 48.0
-                    hr_samples = [50.0, 64.0, 148.0, 82.0]
+                    hr_samples = [50.0, 62.0, 74.0, 112.0, 148.0, 126.0, 94.0, 82.0]
                     steps_val = 9640.0
                     stand_val = 12.0
                     sleep_score = 85.0
                     readiness_score = 9.0
                 elif scenario == "goal_reached":
                     hrv_val = 51.0
-                    hr_samples = [48.0, 62.0, 118.0, 70.0]
+                    hr_samples = [48.0, 56.0, 66.0, 98.0, 118.0, 88.0, 74.0, 70.0]
                     steps_val = 8420.0
                     stand_val = 12.0
                     sleep_score = 88.0
                     readiness_score = 9.0
 
+            sample_count = len(hr_samples)
             for idx, bpm in enumerate(hr_samples):
-                ts = (now - timedelta(minutes=1)) if (is_today and idx == len(hr_samples) - 1) else (day_dt + timedelta(hours=idx * 2))
+                if is_today:
+                    # Strictly in the past up to (now - 1 min) so latest_bpm is always accurate
+                    steps_back = sample_count - 1 - idx
+                    ts = (now - timedelta(minutes=1)) if steps_back == 0 else (now - timedelta(minutes=steps_back * 45))
+                else:
+                    ts = day_dt + timedelta(hours=idx * 2)
                 records.append(
                     VitalRecord.create(
                         user_id=user_id,
