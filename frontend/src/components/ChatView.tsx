@@ -291,6 +291,7 @@ export function ChatView({
             <Sparkles className="w-5 h-5 text-[#0068DA] shrink-0 ml-1" />
             <input
               type="text"
+              autoFocus
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={listening ? t.voiceListening : t.askChat}

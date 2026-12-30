@@ -509,6 +509,12 @@ export default function PulseHealthApp() {
           overview={overview}
           locale={locale}
           onSelectTab={setActiveTab}
+          onOpenChat={() => {
+            const mod: "overview" | "fitness" | "food" =
+              activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : "overview";
+            setChatContext(mod);
+            setActiveTab("chat");
+          }}
           onQuickSend={(text, img) => sendChatMessage(text, img)}
           onReadonlyToast={showToast}
         />

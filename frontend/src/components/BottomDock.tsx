@@ -11,6 +11,7 @@ interface BottomDockProps {
   overview: OverviewResponse | null;
   locale: Locale;
   onSelectTab: (tab: TabView) => void;
+  onOpenChat: () => void;
   onQuickSend: (text: string, imageFile?: File | null) => void;
   onReadonlyToast: (msg: string) => void;
 }
@@ -20,6 +21,7 @@ export function BottomDock({
   overview,
   locale,
   onSelectTab,
+  onOpenChat,
   onQuickSend,
   onReadonlyToast,
 }: BottomDockProps) {
@@ -78,9 +80,11 @@ export function BottomDock({
           <input
             type="text"
             value={input}
+            onFocus={onOpenChat}
+            onClick={onOpenChat}
             onChange={(e) => setInput(e.target.value)}
             placeholder={placeholder}
-            className="flex-1 bg-transparent text-[14px] outline-none placeholder:text-[var(--text-muted)] min-w-0"
+            className="flex-1 bg-transparent text-[14px] outline-none placeholder:text-[var(--text-muted)] min-w-0 cursor-text"
           />
           <input
             ref={fileRef}

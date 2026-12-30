@@ -182,27 +182,36 @@ export function FitnessView({
               placeholder={locale === "en-US" ? "e.g. Evening Walk" : "例如：晚间快走"}
               className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)] outline-none"
             />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)]"
-              >
-                <option value="walk">Walk / 步行</option>
-                <option value="run">Run / 跑步</option>
-                <option value="stretch">Stretch / 拉伸</option>
-                <option value="cycling">Cycling / 骑行</option>
-                <option value="strength">Strength / 力量</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={300}
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                className="rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)]"
-                placeholder="min"
-              />
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {locale === "en-US" ? "Category" : "运动类型"}
+                </span>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)]"
+                >
+                  <option value="walk">Walk / 步行</option>
+                  <option value="run">Run / 跑步</option>
+                  <option value="stretch">Stretch / 拉伸</option>
+                  <option value="cycling">Cycling / 骑行</option>
+                  <option value="strength">Strength / 力量</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {locale === "en-US" ? "Duration (min)" : "时长 (分钟)"}
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={300}
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)] tabular-nums"
+                />
+              </label>
             </div>
             <button
               type="submit"

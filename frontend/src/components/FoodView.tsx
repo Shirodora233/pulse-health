@@ -181,11 +181,55 @@ export function FoodView({
               placeholder={locale === "en-US" ? "e.g. Grilled Salmon Bowl" : "例如：香煎三文鱼能量碗"}
               className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3 py-2 text-sm border border-[var(--border-subtle)] outline-none"
             />
-            <div className="grid grid-cols-4 gap-2 text-xs">
-              <input type="number" value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder="kcal" className="rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 border border-[var(--border-subtle)]" />
-              <input type="number" value={protein} onChange={(e) => setProtein(e.target.value)} placeholder="P(g)" className="rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 border border-[var(--border-subtle)]" />
-              <input type="number" value={fat} onChange={(e) => setFat(e.target.value)} placeholder="F(g)" className="rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 border border-[var(--border-subtle)]" />
-              <input type="number" value={carbs} onChange={(e) => setCarbs(e.target.value)} placeholder="C(g)" className="rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 border border-[var(--border-subtle)]" />
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {locale === "en-US" ? "Calories (kcal)" : "热量 (kcal)"}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={kcal}
+                  onChange={(e) => setKcal(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-sm border border-[var(--border-subtle)] tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {t.protein} (g)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={protein}
+                  onChange={(e) => setProtein(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-sm border border-[var(--border-subtle)] tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {t.fat} (g)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={fat}
+                  onChange={(e) => setFat(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-sm border border-[var(--border-subtle)] tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {t.carbs} (g)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={carbs}
+                  onChange={(e) => setCarbs(e.target.value)}
+                  className="w-full rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-sm border border-[var(--border-subtle)] tabular-nums"
+                />
+              </label>
             </div>
             <button
               type="submit"
