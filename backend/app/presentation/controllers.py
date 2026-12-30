@@ -29,6 +29,7 @@ from app.presentation.schemas import (
     ConfirmActionRequest,
     CreateChatSessionRequest,
     CreateMealRequest,
+    CreatePlanRequest,
     CreateWorkoutRequest,
     DemoAuthRequest,
     ImportDataRequest,
@@ -36,6 +37,9 @@ from app.presentation.schemas import (
     ProfileUpdateRequest,
     RegisterRequest,
     SimulateDataRequest,
+    UpdateMealRequest,
+    UpdatePlanRequest,
+    UpdateWorkoutRequest,
 )
 
 
@@ -261,6 +265,17 @@ class HealthController:
         ) -> dict[str, Any]:
             return await self._dashboard.create_workout(user.id, body.model_dump())
 
+        @router.patch("/fitness/workouts/{workout_id}")
+        async def _update_workout(
+            workout_id: UUID, body: UpdateWorkoutRequest, user: User = Depends(auth_dep)
+        ) -> dict[str, Any]:
+            item = await self._dashboard.update_workout(
+                user.id, workout_id, body.model_dump(exclude_none=True)
+            )
+            if not item:
+                raise HTTPException(status_code=404, detail="Workout not found")
+            return item
+
         @router.delete("/fitness/workouts/{workout_id}")
         async def _delete_workout(workout_id: UUID, user: User = Depends(auth_dep)) -> dict[str, bool]:
             ok = await self._dashboard.delete_workout(user.id, workout_id)
@@ -281,11 +296,44 @@ class HealthController:
         async def _create_meal(body: CreateMealRequest, user: User = Depends(auth_dep)) -> dict[str, Any]:
             return await self._dashboard.create_meal(user.id, body.model_dump())
 
+        @router.patch("/food/meals/{meal_id}")
+        async def _update_meal(
+            meal_id: UUID, body: UpdateMealRequest, user: User = Depends(auth_dep)
+        ) -> dict[str, Any]:
+            item = await self._dashboard.update_meal(
+                user.id, meal_id, body.model_dump(exclude_none=True)
+            )
+            if not item:
+                raise HTTPException(status_code=404, detail="Meal not found")
+            return item
+
         @router.delete("/food/meals/{meal_id}")
         async def _delete_meal(meal_id: UUID, user: User = Depends(auth_dep)) -> dict[str, bool]:
             ok = await self._dashboard.delete_meal(user.id, meal_id)
             if not ok:
                 raise HTTPException(status_code=404, detail="Meal not found")
+            return {"deleted": True}
+
+        @router.post("/plans")
+        async def _create_plan(body: CreatePlanRequest, user: User = Depends(auth_dep)) -> dict[str, Any]:
+            return await self._dashboard.create_plan(user.id, body.model_dump(exclude_none=True))
+
+        @router.patch("/plans/{plan_id}")
+        async def _update_plan(
+            plan_id: UUID, body: UpdatePlanRequest, user: User = Depends(auth_dep)
+        ) -> dict[str, Any]:
+            item = await self._dashboard.update_plan(
+                user.id, plan_id, body.model_dump(exclude_none=True)
+            )
+            if not item:
+                raise HTTPException(status_code=404, detail="Plan item not found")
+            return item
+
+        @router.delete("/plans/{plan_id}")
+        async def _delete_plan(plan_id: UUID, user: User = Depends(auth_dep)) -> dict[str, bool]:
+            ok = await self._dashboard.delete_plan(user.id, plan_id)
+            if not ok:
+                raise HTTPException(status_code=404, detail="Plan item not found")
             return {"deleted": True}
 
         @router.patch("/plans/{plan_id}/toggle")

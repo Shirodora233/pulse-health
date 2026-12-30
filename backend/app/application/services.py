@@ -692,6 +692,33 @@ class HealthDashboardService:
         res["linked_plan"] = linked_plan
         return res
 
+    async def update_workout(
+        self, user_id: UUID, workout_id: UUID, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        workout = await self._workout_repo.get_by_id(user_id, workout_id)
+        if not workout:
+            return None
+        if "title" in payload and payload["title"] is not None:
+            workout.title = str(payload["title"]).strip()
+        if "category" in payload and payload["category"] is not None:
+            workout.category = str(payload["category"])
+        if "duration_min" in payload and payload["duration_min"] is not None:
+            workout.duration_min = max(int(payload["duration_min"]), 1)
+        if "calories_kcal" in payload and payload["calories_kcal"] is not None:
+            workout.calories_kcal = round(max(float(payload["calories_kcal"]), 0.0), 1)
+        elif "duration_min" in payload or "category" in payload:
+            user = await self._user_repo.get_by_id(user_id)
+            weight_kg = user.profile.weight_kg if (user and user.profile) else 68.0
+            workout.calories_kcal = self._estimator.estimate_workout_calories(
+                workout.category, workout.duration_min, weight_kg
+            )
+        if "distance_km" in payload:
+            workout.distance_km = float(payload["distance_km"]) if payload["distance_km"] is not None else None
+        if "avg_bpm" in payload:
+            workout.avg_bpm = int(payload["avg_bpm"]) if payload["avg_bpm"] is not None else None
+        await self._workout_repo.update(workout)
+        return self._workout_to_dict(workout)
+
     async def delete_workout(self, user_id: UUID, workout_id: UUID) -> bool:
         ok = await self._workout_repo.delete(user_id, workout_id)
         if ok and self._plan_linker:
@@ -723,11 +750,70 @@ class HealthDashboardService:
         res["linked_plan"] = linked_plan
         return res
 
+    async def update_meal(
+        self, user_id: UUID, meal_id: UUID, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        meal = await self._meal_repo.get_by_id(user_id, meal_id)
+        if not meal:
+            return None
+        if "title" in payload and payload["title"] is not None:
+            meal.title = str(payload["title"]).strip()
+        if "meal_type" in payload and payload["meal_type"] is not None:
+            meal.meal_type = str(payload["meal_type"])
+        m = meal.macros
+        meal.macros = MacroNutrients(
+            calories_kcal=float(payload.get("calories_kcal", m.calories_kcal)),
+            fat_g=float(payload.get("fat_g", m.fat_g)),
+            protein_g=float(payload.get("protein_g", m.protein_g)),
+            carbs_g=float(payload.get("carbs_g", m.carbs_g)),
+            fiber_g=float(payload.get("fiber_g", m.fiber_g)),
+        )
+        await self._meal_repo.update(meal)
+        return self._meal_to_dict(meal)
+
     async def delete_meal(self, user_id: UUID, meal_id: UUID) -> bool:
         ok = await self._meal_repo.delete(user_id, meal_id)
         if ok and self._plan_linker:
             await self._plan_linker.on_log_deleted(user_id, meal_id)
         return ok
+
+    async def create_plan(self, user_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+        mod = ModuleType(str(payload.get("module", ModuleType.FITNESS.value)))
+        pdate = date.fromisoformat(str(payload.get("plan_date", date.today().isoformat())))
+        existing = await self._plan_repo.list_by_date_and_module(user_id, pdate, mod)
+        item = DailyPlanItem.create(
+            user_id=user_id,
+            plan_date=pdate,
+            module=mod,
+            title=str(payload["title"]).strip(),
+            subtitle=str(payload.get("subtitle", "")).strip(),
+            target_value=float(payload.get("target_value", 0)),
+            unit=str(payload.get("unit", "")).strip(),
+            is_completed=False,
+            sort_order=len(existing),
+        )
+        await self._plan_repo.create(item)
+        return self._plan_to_dict(item)
+
+    async def update_plan(
+        self, user_id: UUID, plan_id: UUID, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        item = await self._plan_repo.get_by_id(user_id, plan_id)
+        if not item:
+            return None
+        if "title" in payload and payload["title"] is not None:
+            item.title = str(payload["title"]).strip()
+        if "subtitle" in payload and payload["subtitle"] is not None:
+            item.subtitle = str(payload["subtitle"]).strip()
+        if "target_value" in payload and payload["target_value"] is not None:
+            item.target_value = float(payload["target_value"])
+        if "unit" in payload and payload["unit"] is not None:
+            item.unit = str(payload["unit"]).strip()
+        await self._plan_repo.update(item)
+        return self._plan_to_dict(item)
+
+    async def delete_plan(self, user_id: UUID, plan_id: UUID) -> bool:
+        return await self._plan_repo.delete(user_id, plan_id)
 
     async def toggle_plan(self, user_id: UUID, plan_id: UUID) -> dict[str, Any] | None:
         item = (

@@ -461,6 +461,18 @@ export default function PulseHealthApp() {
               await apiClient.togglePlan(id);
               await refreshAllData();
             }}
+            onAddPlan={async (payload) => {
+              await apiClient.createPlan(payload);
+              await refreshAllData();
+            }}
+            onUpdatePlan={async (id, payload) => {
+              await apiClient.updatePlan(id, payload);
+              await refreshAllData();
+            }}
+            onDeletePlan={async (id) => {
+              await apiClient.deletePlan(id);
+              await refreshAllData();
+            }}
             onAddWorkout={async (payload) => {
               const res = (await apiClient.createWorkout(payload)) as {
                 linked_plan?: { plan_title: string } | null;
@@ -473,6 +485,14 @@ export default function PulseHealthApp() {
                     : `已记录，并自动完成今日计划：${res.linked_plan.plan_title} ✓`
                 );
               }
+            }}
+            onUpdateWorkout={async (id, payload) => {
+              await apiClient.updateWorkout(id, payload);
+              await refreshAllData();
+            }}
+            onDeleteWorkout={async (id) => {
+              await apiClient.deleteWorkout(id);
+              await refreshAllData();
             }}
           />
         )}
@@ -487,6 +507,18 @@ export default function PulseHealthApp() {
               await apiClient.togglePlan(id);
               await refreshAllData();
             }}
+            onAddPlan={async (payload) => {
+              await apiClient.createPlan(payload);
+              await refreshAllData();
+            }}
+            onUpdatePlan={async (id, payload) => {
+              await apiClient.updatePlan(id, payload);
+              await refreshAllData();
+            }}
+            onDeletePlan={async (id) => {
+              await apiClient.deletePlan(id);
+              await refreshAllData();
+            }}
             onAddMeal={async (payload) => {
               const res = (await apiClient.createMeal(payload)) as {
                 linked_plan?: { plan_title: string } | null;
@@ -499,6 +531,14 @@ export default function PulseHealthApp() {
                     : `已记录，并自动完成今日计划：${res.linked_plan.plan_title} ✓`
                 );
               }
+            }}
+            onUpdateMeal={async (id, payload) => {
+              await apiClient.updateMeal(id, payload);
+              await refreshAllData();
+            }}
+            onDeleteMeal={async (id) => {
+              await apiClient.deleteMeal(id);
+              await refreshAllData();
             }}
           />
         )}

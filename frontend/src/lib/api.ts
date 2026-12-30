@@ -126,6 +126,26 @@ export class PulseApiClient {
     });
   }
 
+  async updateWorkout(
+    workoutId: string,
+    payload: {
+      title?: string;
+      category?: string;
+      duration_min?: number;
+      calories_kcal?: number;
+    }
+  ) {
+    return this.request(`/fitness/workouts/${workoutId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteWorkout(workoutId: string) {
+    return this.request(`/fitness/workouts/${workoutId}`, { method: "DELETE" });
+  }
+
   async createMeal(payload: {
     title: string;
     meal_type: string;
@@ -140,6 +160,64 @@ export class PulseApiClient {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+  }
+
+  async updateMeal(
+    mealId: string,
+    payload: {
+      title?: string;
+      meal_type?: string;
+      calories_kcal?: number;
+      protein_g?: number;
+      fat_g?: number;
+      carbs_g?: number;
+      fiber_g?: number;
+    }
+  ) {
+    return this.request(`/food/meals/${mealId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteMeal(mealId: string) {
+    return this.request(`/food/meals/${mealId}`, { method: "DELETE" });
+  }
+
+  async createPlan(payload: {
+    module: "fitness" | "food";
+    plan_date: string;
+    title: string;
+    subtitle: string;
+    target_value: number;
+    unit: string;
+  }) {
+    return this.request("/plans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async updatePlan(
+    planId: string,
+    payload: {
+      title?: string;
+      subtitle?: string;
+      target_value?: number;
+      unit?: string;
+    }
+  ) {
+    return this.request(`/plans/${planId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deletePlan(planId: string) {
+    return this.request(`/plans/${planId}`, { method: "DELETE" });
   }
 
   async togglePlan(planId: string) {

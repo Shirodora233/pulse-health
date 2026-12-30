@@ -49,6 +49,15 @@ class CreateWorkoutRequest(BaseModel):
     avg_bpm: int | None = Field(default=None, ge=30, le=230)
 
 
+class UpdateWorkoutRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    category: str | None = None
+    duration_min: int | None = Field(default=None, ge=1, le=600)
+    calories_kcal: float | None = Field(default=None, ge=0, le=4000)
+    distance_km: float | None = Field(default=None, ge=0)
+    avg_bpm: int | None = Field(default=None, ge=30, le=230)
+
+
 class CreateMealRequest(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     meal_type: str = Field(default="meal")
@@ -59,6 +68,32 @@ class CreateMealRequest(BaseModel):
     fiber_g: float = Field(default=0.0, ge=0)
     image_url: str | None = None
     items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class UpdateMealRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    meal_type: str | None = None
+    calories_kcal: float | None = Field(default=None, ge=0, le=5000)
+    fat_g: float | None = Field(default=None, ge=0)
+    protein_g: float | None = Field(default=None, ge=0)
+    carbs_g: float | None = Field(default=None, ge=0)
+    fiber_g: float | None = Field(default=None, ge=0)
+
+
+class CreatePlanRequest(BaseModel):
+    module: str = Field(default="fitness")
+    plan_date: str | None = None
+    title: str = Field(min_length=1, max_length=160)
+    subtitle: str = Field(default="", max_length=255)
+    target_value: float = Field(default=0.0, ge=0)
+    unit: str = Field(default="", max_length=32)
+
+
+class UpdatePlanRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    subtitle: str | None = Field(default=None, max_length=255)
+    target_value: float | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=32)
 
 
 class CreateChatSessionRequest(BaseModel):

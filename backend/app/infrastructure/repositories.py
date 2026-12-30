@@ -515,6 +515,27 @@ class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
             await session.commit()
             return items
 
+    async def create(self, item: DailyPlanItem) -> DailyPlanItem:
+        async with self._session_factory() as session:
+            session.add(
+                DailyPlanModel(
+                    id=str(item.id),
+                    user_id=str(item.user_id),
+                    plan_date=item.plan_date,
+                    module=item.module.value,
+                    title=item.title,
+                    subtitle=item.subtitle,
+                    target_value=item.target_value,
+                    unit=item.unit,
+                    is_completed=item.is_completed,
+                    sort_order=item.sort_order,
+                    linked_log_id=str(item.linked_log_id) if item.linked_log_id else None,
+                    linked_log_type=item.linked_log_type,
+                )
+            )
+            await session.commit()
+            return item
+
     async def update(self, item: DailyPlanItem) -> DailyPlanItem:
         async with self._session_factory() as session:
             row = await session.get(DailyPlanModel, str(item.id))
@@ -528,6 +549,15 @@ class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
                 row.linked_log_type = item.linked_log_type
                 await session.commit()
             return item
+
+    async def delete(self, user_id: UUID, plan_id: UUID) -> bool:
+        async with self._session_factory() as session:
+            row = await session.get(DailyPlanModel, str(plan_id))
+            if not row or row.user_id != str(user_id):
+                return False
+            await session.delete(row)
+            await session.commit()
+            return True
 
     async def unlink_by_log_id(self, user_id: UUID, log_id: UUID) -> None:
         async with self._session_factory() as session:
