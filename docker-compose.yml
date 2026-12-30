@@ -30,7 +30,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://pulse:pulse_secret@db:5432/pulse_health}
       JWT_SECRET: ${JWT_SECRET:-change-this-to-a-long-random-secret-in-production}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-10080}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001}
       UPLOAD_DIR: /app/uploads
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
