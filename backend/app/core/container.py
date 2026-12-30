@@ -171,7 +171,9 @@ class DIContainer:
 
         # Presentation Controllers
         self.user_resolver = CurrentUserResolver(self.jwt_service, self.user_repo)
-        self.auth_controller = AuthController(self.auth_service)
+        self.auth_controller = AuthController(
+            self.auth_service, registration_enabled=config.registration_enabled
+        )
         self.profile_controller = ProfileController(
             self.profile_service, self.memory_repo, self.user_resolver
         )

@@ -63,14 +63,17 @@ class CurrentUserResolver:
 class AuthController:
     """Class-based router for registration, login, and one-click Demo."""
 
-    def __init__(self, auth_service: AuthService) -> None:
+    def __init__(self, auth_service: AuthService, registration_enabled: bool = False) -> None:
         self._auth = auth_service
+        self._registration_enabled = registration_enabled
         self.router = APIRouter(prefix="/auth", tags=["Auth"])
         self.router.add_api_route("/register", self.register, methods=["POST"])
         self.router.add_api_route("/login", self.login, methods=["POST"])
         self.router.add_api_route("/demo", self.demo, methods=["POST"])
 
     async def register(self, body: RegisterRequest) -> dict[str, Any]:
+        if not self._registration_enabled:
+            raise HTTPException(status_code=403, detail="Registration is currently disabled")
         try:
             user, token = await self._auth.register(
                 body.email, body.password, body.display_name, body.locale
@@ -87,6 +90,8 @@ class AuthController:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     async def demo(self, body: DemoAuthRequest) -> dict[str, Any]:
+        if not self._registration_enabled:
+            raise HTTPException(status_code=403, detail="Demo access is currently disabled; please sign in")
         user, token = await self._auth.create_demo_session(locale=body.locale)
         return self._auth_response(user, token)
 

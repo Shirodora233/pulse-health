@@ -11,6 +11,7 @@ class AppConfig:
     database_url: str
     jwt_secret: str
     jwt_expire_minutes: int
+    registration_enabled: bool = False
     cors_origins: list[str] = field(default_factory=list)
     upload_dir: str = "./uploads"
     llm_provider: str = "mock"
@@ -41,6 +42,7 @@ class AppConfig:
             ),
             jwt_secret=os.getenv("JWT_SECRET", "dev-pulse-health-secret-key-change-me"),
             jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", "10080")),
+            registration_enabled=os.getenv("REGISTRATION_ENABLED", "false").lower() in {"1", "true", "yes"},
             cors_origins=origins,
             upload_dir=os.getenv("UPLOAD_DIR", "./uploads"),
             llm_provider=os.getenv("LLM_PROVIDER", "mock").lower(),

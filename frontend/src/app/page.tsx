@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Heart, Sparkles } from "lucide-react";
+import { Heart } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { getDict } from "@/lib/i18n";
 import type {
@@ -43,10 +43,8 @@ export default function PulseHealthApp() {
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
 
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -194,31 +192,12 @@ export default function PulseHealthApp() {
     refreshAllData();
   }, [refreshAllData]);
 
-  async function handleDemo() {
-    setLoading(true);
-    setAuthError(null);
-    try {
-      const res = await apiClient.createDemo(locale);
-      apiClient.setToken(res.access_token);
-      localStorage.setItem("pulse_token", res.access_token);
-      setToken(res.access_token);
-      setUser(res.user);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Demo failed");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setAuthError(null);
     try {
-      const res =
-        authMode === "login"
-          ? await apiClient.login(email, password)
-          : await apiClient.register(email, password, displayName || "Pulse User", locale);
+      const res = await apiClient.login(email, password);
       apiClient.setToken(res.access_token);
       localStorage.setItem("pulse_token", res.access_token);
       setToken(res.access_token);
@@ -354,76 +333,41 @@ export default function PulseHealthApp() {
             </button>
           </div>
 
-          {/* One-click Demo Card */}
-          <div className="rounded-[24px] bg-[var(--bg-card)] border border-[var(--border-subtle)] p-5 shadow-sm space-y-3">
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0068DA] bg-[#0068DA]/10 px-3 py-1 rounded-full">
-              <Sparkles className="w-3.5 h-3.5" />
-              Agent-Driven Health Companion
-            </div>
-            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{t.tryDemoDesc}</p>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleDemo}
-              className="w-full rounded-2xl bg-[#0068DA] text-white py-3.5 text-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-60"
-            >
-              {loading ? "..." : t.tryDemo}
-            </button>
-          </div>
-
-          {/* Standard Login / Register */}
+          {/* Login-Only Card (Registration & Demo disabled) */}
           <form
             onSubmit={handleAuthSubmit}
-            className="rounded-[24px] bg-[var(--bg-card)] border border-[var(--border-subtle)] p-5 space-y-3.5"
+            className="rounded-[24px] bg-[var(--bg-card)] border border-[var(--border-subtle)] p-5 space-y-3.5 shadow-sm"
           >
-            <div className="flex gap-2 p-1 rounded-xl bg-[var(--bg-card-soft)]">
-              {(["login", "register"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setAuthMode(m)}
-                  className={`flex-1 py-2 text-xs font-semibold rounded-lg ${
-                    authMode === m ? "bg-[var(--bg-card)] shadow-xs" : "text-[var(--text-muted)]"
-                  }`}
-                >
-                  {m === "login" ? t.login : t.register}
-                </button>
-              ))}
+            <div className="space-y-1">
+              <h2 className="text-base font-bold">{t.login}</h2>
+              <p className="text-xs text-[var(--text-muted)]">{t.loginRequired}</p>
             </div>
 
-            {authMode === "register" && (
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder={t.displayName}
-                className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-sm border border-[var(--border-subtle)]"
-              />
-            )}
             <input
-              type="email"
+              type="text"
               required
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={t.email}
-              className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-sm border border-[var(--border-subtle)]"
+              className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-sm border border-[var(--border-subtle)] outline-none focus:border-[#0068DA]"
             />
             <input
               type="password"
               required
-              minLength={6}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t.password}
-              className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-sm border border-[var(--border-subtle)]"
+              className="w-full rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-sm border border-[var(--border-subtle)] outline-none focus:border-[#0068DA]"
             />
             {authError && <div className="text-xs text-[#FF375F]">{authError}</div>}
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-2xl bg-[var(--text-primary)] text-[var(--bg-page)] py-3 text-sm font-semibold disabled:opacity-60"
+              className="w-full rounded-2xl bg-[#0068DA] text-white py-3 text-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-60"
             >
-              {authMode === "login" ? t.login : t.register}
+              {loading ? "..." : t.login}
             </button>
           </form>
         </div>
