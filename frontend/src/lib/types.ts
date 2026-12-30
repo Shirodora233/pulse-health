@@ -1,0 +1,181 @@
+export type Locale = "zh-CN" | "en-US";
+export type ThemeMode = "system" | "light" | "dark";
+export type TabView = "overview" | "fitness" | "food" | "chat" | "profile";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  display_name: string;
+  is_demo: boolean;
+  locale: Locale;
+  theme: ThemeMode;
+}
+
+export interface ActivityRingsData {
+  move_kcal: number;
+  move_goal: number;
+  move_ratio: number;
+  exercise_min: number;
+  exercise_goal: number;
+  exercise_ratio: number;
+  stand_hrs: number;
+  stand_goal: number;
+  stand_ratio: number;
+}
+
+export interface HeartVitalsData {
+  latest_bpm: number;
+  min_bpm: number;
+  max_bpm: number;
+  daytime_avg_bpm: number;
+  daytime_status: string;
+  latest_hrv_ms: number;
+  hrv_baseline_ms: number;
+  hrv_delta_ms: number;
+  hrv_status: string;
+  vo2_max: number;
+  vo2_level: string;
+  updated_label: string;
+}
+
+export interface OverviewResponse {
+  date: string;
+  insight: {
+    severity: "watch" | "info" | "positive";
+    headline: string;
+    body: string;
+  };
+  heart: HeartVitalsData;
+  fitness: {
+    rings: ActivityRingsData;
+    steps: number;
+    steps_avg_7d: number;
+    vo2_max: number;
+    vo2_level: string;
+  };
+  food: {
+    calories_kcal: number;
+    calorie_goal: number;
+  };
+  dock_preview: {
+    sleep: { score: number; label: string; readonly: boolean };
+    readiness: { score: number; label: string; readonly: boolean };
+  };
+}
+
+export interface PlanItem {
+  id: string;
+  plan_date: string;
+  module: string;
+  title: string;
+  subtitle: string;
+  target_value: number;
+  unit: string;
+  is_completed: boolean;
+}
+
+export interface WorkoutItem {
+  id: string;
+  title: string;
+  category: string;
+  duration_min: number;
+  calories_kcal: number;
+  distance_km: number | null;
+  avg_bpm: number | null;
+  source: string;
+  logged_at: string;
+}
+
+export interface FitnessDailyResponse {
+  date: string;
+  rings: ActivityRingsData;
+  steps: number;
+  steps_goal: number;
+  vo2_max: number;
+  vo2_level: string;
+  summary: { title: string; body: string };
+  plans: PlanItem[];
+  workouts: WorkoutItem[];
+}
+
+export interface MacroData {
+  calories_kcal: number;
+  fat_g: number;
+  protein_g: number;
+  carbs_g: number;
+  fiber_g: number;
+}
+
+export interface MealItem {
+  id: string;
+  title: string;
+  meal_type: string;
+  macros: MacroData;
+  image_url: string | null;
+  items: Array<{ name: string; portion?: string; kcal?: number }>;
+  logged_at: string;
+}
+
+export interface FoodDailyResponse {
+  date: string;
+  totals: MacroData;
+  goals: {
+    calorie_goal_kcal: number;
+    fat_goal_g: number;
+    protein_goal_g: number;
+    carbs_goal_g: number;
+    fiber_goal_g: number;
+  };
+  summary: { title: string; body: string };
+  plans: PlanItem[];
+  meals: MealItem[];
+}
+
+export interface ActionCardData {
+  action_id: string;
+  action_type: "log_workout" | "log_meal" | "update_plan" | "save_memory";
+  status: "pending" | "confirmed" | "cancelled";
+  summary?: string;
+  payload: Record<string, unknown>;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: "user" | "assistant" | "tool";
+  content: string;
+  attachments?: Array<{ type: string; url: string }>;
+  action_card?: ActionCardData | null;
+  created_at: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  category: string;
+  content: string;
+  confidence: number;
+  created_at: string;
+}
+
+export interface UserProfileResponse {
+  id: string;
+  email: string;
+  display_name: string;
+  is_demo: boolean;
+  locale: Locale;
+  theme: ThemeMode;
+  gender: string;
+  birth_year: number;
+  height_cm: number;
+  weight_kg: number;
+  goals: {
+    move_goal_kcal: number;
+    exercise_goal_min: number;
+    stand_goal_hrs: number;
+    steps_goal: number;
+    calorie_goal_kcal: number;
+    fat_goal_g: number;
+    protein_goal_g: number;
+    carbs_goal_g: number;
+    fiber_goal_g: number;
+  };
+}

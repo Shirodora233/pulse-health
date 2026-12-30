@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Pulse Health Design Tokens — Light & Dark via modern color-scheme & light-dark() */
+:root {
+  color-scheme: light dark;
+
+  --heart-primary: #FF375F;
+  --heart-light: #FF6482;
+  --ring-move: #FA114F;
+  --ring-exercise: #92E82A;
+  --ring-stand: #00D4FF;
+  --sleep-deep: #2D7FF9;
+  --sleep-rem: #34C759;
+  --sleep-awake: #FF9500;
+  --ios-blue: #0068DA;
+
+  --bg-page: light-dark(#F2F2F7, #10131B);
+  --bg-card: light-dark(#FFFFFF, #181C23);
+  --bg-card-soft: light-dark(#F7F5F8, #1C2028);
+  --bg-track: light-dark(#E5E5EA, #272A32);
+  --text-primary: light-dark(#1C1C1E, #E0E2ED);
+  --text-secondary: light-dark(#67676C, #C1C6D7);
+  --text-muted: light-dark(#8E8E93, #8B90A0);
+  --border-subtle: light-dark(#E5E5EA, #2E3442);
+  --accent-primary: light-dark(#0058BC, #4B8EFF);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

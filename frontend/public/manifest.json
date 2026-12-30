@@ -1,0 +1,10 @@
+{
+  "name": "Pulse Health",
+  "short_name": "Pulse Health",
+  "description": "Agent-driven personal health companion for vitals, fitness, and nutrition.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F2F2F7",
+  "theme_color": "#0068DA",
+  "orientation": "portrait"
+}

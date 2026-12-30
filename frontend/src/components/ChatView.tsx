@@ -1,0 +1,330 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowUp,
+  Camera,
+  Check,
+  Footprints,
+  Mic,
+  Sparkles,
+  Utensils,
+  X,
+} from "lucide-react";
+import { ActivityRingsSVG } from "./Rings";
+import { getDict } from "@/lib/i18n";
+import type {
+  ActionCardData,
+  ChatMessageItem,
+  Locale,
+  OverviewResponse,
+} from "@/lib/types";
+
+interface ChatViewProps {
+  messages: ChatMessageItem[];
+  quickReplies: string[];
+  contextModule: "overview" | "fitness" | "food";
+  overview: OverviewResponse | null;
+  locale: Locale;
+  isStreaming: boolean;
+  onBack: () => void;
+  onSend: (text: string, imageFile?: File | null) => void;
+  onConfirmAction: (actionId: string) => Promise<void>;
+  onCancelAction: (actionId: string) => Promise<void>;
+}
+
+export function ChatView({
+  messages,
+  quickReplies,
+  contextModule,
+  overview,
+  locale,
+  isStreaming,
+  onBack,
+  onSend,
+  onConfirmAction,
+  onCancelAction,
+}: ChatViewProps) {
+  const t = getDict(locale);
+  const [input, setInput] = useState("");
+  const [listening, setListening] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, quickReplies]);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!input.trim() || isStreaming) return;
+    const text = input.trim();
+    setInput("");
+    onSend(text, null);
+  }
+
+  function handleVoice() {
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rec = new (SpeechRec as any)();
+    rec.lang = locale;
+    rec.interimResults = false;
+    setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onresult = (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
+      const transcript = event.results[0]?.[0]?.transcript;
+      if (transcript) {
+        setInput(transcript);
+      }
+    };
+    rec.start();
+  }
+
+  async function handleConfirm(card: ActionCardData) {
+    setBusyActionId(card.action_id);
+    try {
+      await onConfirmAction(card.action_id);
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  async function handleCancel(card: ActionCardData) {
+    setBusyActionId(card.action_id);
+    try {
+      await onCancelAction(card.action_id);
+    } finally {
+      setBusyActionId(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col min-h-dvh pb-36">
+      {/* Top Pinned Context Card (matches assistant_chat prototype) */}
+      <div className="sticky top-0 z-20 pt-2 pb-2 bg-[var(--bg-page)]/95 backdrop-blur-md">
+        <div className="rounded-[20px] bg-[var(--bg-card)] p-4 shadow-sm border border-[var(--border-subtle)]">
+          <div className="flex items-center justify-between mb-2.5">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#FF375F]"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              {contextModule === "food" ? t.food : t.fitness}
+            </button>
+            <span className="text-xs text-[var(--text-muted)]">{t.today}</span>
+          </div>
+
+          {overview && (
+            <div className="flex items-center justify-between gap-3">
+              <div className="grid grid-cols-3 gap-3 flex-1">
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#FA114F]" /> {t.move}
+                  </div>
+                  <div className="text-base font-bold tabular-nums">
+                    {Math.round(overview.fitness.rings.move_kcal)}
+                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">kcal</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#92E82A]" /> {t.exercise}
+                  </div>
+                  <div className="text-base font-bold tabular-nums">
+                    {overview.fitness.rings.exercise_min}
+                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">min</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#00D4FF]" /> {t.stand}
+                  </div>
+                  <div className="text-base font-bold tabular-nums">
+                    {overview.fitness.rings.stand_hrs}
+                    <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">hrs</span>
+                  </div>
+                </div>
+              </div>
+              <ActivityRingsSVG rings={overview.fitness.rings} size={52} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Chat Messages Thread */}
+      <div className="flex-1 space-y-3.5 py-3">
+        {messages.length === 0 && (
+          <div className="text-center py-8 px-4 text-sm text-[var(--text-muted)]">
+            {locale === "en-US"
+              ? "Ask about your rings, HRV, or say 'Log a 20 min evening walk' or upload a meal photo."
+              : "你可以询问今日三环/HRV 状态，或直接说「记录 20 分钟晚间散步」、上传餐食照片自动识别营养素。"}
+          </div>
+        )}
+
+        {messages.map((msg) => {
+          const isUser = msg.role === "user";
+          const card = msg.action_card;
+          return (
+            <div key={msg.id} className={`flex items-end gap-2 ${isUser ? "justify-end" : "justify-start"}`}>
+              {!isUser && (
+                <div className="w-7 h-7 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0 shadow-xs">
+                  <Sparkles className="w-3.5 h-3.5 text-[#0068DA]" />
+                </div>
+              )}
+              <div
+                className={`max-w-[82%] rounded-[20px] px-4 py-3 text-[14px] leading-relaxed shadow-xs ${
+                  isUser
+                    ? "bg-[#0068DA] text-white rounded-br-md"
+                    : "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-bl-md"
+                }`}
+              >
+                <div className="whitespace-pre-wrap">{msg.content}</div>
+
+                {/* HITL Structured Action Confirmation Card */}
+                {card && (
+                  <div className="mt-3 rounded-2xl bg-[var(--bg-card-soft)] border border-[var(--border-subtle)] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {card.action_type === "log_meal" ? (
+                          <Utensils className="w-4 h-4 text-[#FF9500] shrink-0" />
+                        ) : (
+                          <Footprints className="w-4 h-4 text-[#0068DA] shrink-0" />
+                        )}
+                        <span className="text-[13px] font-semibold truncate">
+                          {String(card.payload.title ?? card.summary ?? "Action")}
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold text-[#0068DA] tabular-nums shrink-0">
+                        +{Math.round(Number(card.payload.calories_kcal ?? 0))} kcal
+                      </span>
+                    </div>
+
+                    {card.action_type === "log_meal" && (
+                      <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                        {Math.round(Number(card.payload.protein_g ?? 0))}g P ·{" "}
+                        {Math.round(Number(card.payload.fat_g ?? 0))}g F ·{" "}
+                        {Math.round(Number(card.payload.carbs_g ?? 0))}g C ·{" "}
+                        {Math.round(Number(card.payload.fiber_g ?? 0))}g Fiber
+                      </div>
+                    )}
+
+                    {card.status === "pending" ? (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={busyActionId === card.action_id}
+                          onClick={() => handleConfirm(card)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#0068DA] text-white py-1.5 text-xs font-semibold disabled:opacity-60"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {t.confirmAction}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyActionId === card.action_id}
+                          onClick={() => handleCancel(card)}
+                          className="px-3 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--bg-track)] text-[var(--text-secondary)] py-1.5 text-xs font-semibold"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          {t.cancelAction}
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        className={`text-xs font-semibold ${
+                          card.status === "confirmed" ? "text-[#34C759]" : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {card.status === "confirmed" ? `✓ ${t.confirmedBadge}` : t.cancelledBadge}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Bottom Fixed Quick Replies & Chat Input */}
+      <div className="fixed bottom-0 left-0 right-0 z-30">
+        <div className="max-w-[430px] mx-auto px-3 pb-3 pt-2 bg-gradient-to-t from-[var(--bg-page)] via-[var(--bg-page)]/95 to-transparent space-y-2">
+          {quickReplies.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {quickReplies.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() => onSend(chip, null)}
+                  className="shrink-0 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-semibold shadow-xs hover:border-[#0068DA]"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 rounded-full bg-[var(--bg-card)] px-3 py-2 shadow-md border-2 border-[#0068DA]/70"
+          >
+            <Sparkles className="w-5 h-5 text-[#0068DA] shrink-0 ml-1" />
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={listening ? t.voiceListening : t.askChat}
+              className="flex-1 bg-transparent text-[14px] outline-none placeholder:text-[var(--text-muted)] min-w-0"
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onSend("", file);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              aria-label="Upload meal photo"
+              className="p-1.5 rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-card-soft)]"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleVoice}
+              aria-label="Voice input"
+              className={`p-1.5 rounded-full ${
+                listening ? "bg-[#FF375F] text-white" : "text-[var(--text-secondary)] hover:bg-[var(--bg-card-soft)]"
+              }`}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+            <button
+              type="submit"
+              disabled={isStreaming}
+              aria-label="Send"
+              className="w-8 h-8 rounded-full bg-[#0068DA] text-white flex items-center justify-center shrink-0 disabled:opacity-50"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
