@@ -22,6 +22,7 @@ class PulseHealthEndToEndTest(unittest.TestCase):
             database_url=f"sqlite+aiosqlite:///{db_path}",
             jwt_secret="test-secret-key",
             jwt_expire_minutes=60,
+            registration_enabled=True,
             cors_origins=["*"],
             upload_dir=upload_dir,
             llm_provider="mock",
@@ -128,6 +129,95 @@ class PulseHealthEndToEndTest(unittest.TestCase):
         self.assertEqual(guard_resp.status_code, 200)
         done_evt = self._extract_sse_event(guard_resp.text, "done")
         self.assertTrue(done_evt["escalation"])
+
+    def test_apple_healthkit_webhook_and_deduplication(self) -> None:
+        from datetime import datetime, timezone
+
+        reg = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "hk-user@pulsehealth.local",
+                "password": "password123",
+                "display_name": "HK Tester",
+                "locale": "zh-CN",
+            },
+        )
+        self.assertEqual(reg.status_code, 200)
+        token = reg.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+        payload = {
+            "data": {
+                "metrics": [
+                    {
+                        "name": "heart_rate",
+                        "units": "BPM",
+                        "data": [{"date": now_iso, "qty": 76}],
+                    },
+                    {
+                        "name": "heart_rate_variability_sdnn",
+                        "units": "ms",
+                        "data": [{"date": now_iso, "qty": 52}],
+                    },
+                    {
+                        "name": "step_count",
+                        "units": "steps",
+                        "data": [{"date": now_iso, "qty": 6500}],
+                    },
+                    {
+                        "name": "active_energy_burned",
+                        "units": "kcal",
+                        "data": [{"date": now_iso, "qty": 420.5}],
+                    },
+                    {
+                        "name": "apple_exercise_time",
+                        "units": "min",
+                        "data": [{"date": now_iso, "qty": 38}],
+                    },
+                    {
+                        "name": "sleep_analysis",
+                        "units": "hrs",
+                        "data": [{"date": now_iso, "qty": 7.2}],
+                    },
+                ],
+                "workouts": [
+                    {
+                        "title": "Outdoor Run",
+                        "category": "run",
+                        "duration_min": 32,
+                        "calories_kcal": 310,
+                        "distance_km": 5.2,
+                        "avg_bpm": 152,
+                        "start_date": now_iso,
+                    }
+                ],
+            }
+        }
+
+        first = self.client.post("/api/v1/data/webhooks/wearable", headers=headers, json=payload)
+        self.assertEqual(first.status_code, 200)
+        body1 = first.json()
+        self.assertEqual(body1["ingested_records"], 6)
+        self.assertEqual(body1["ingested_workouts"], 1)
+        self.assertEqual(body1["skipped_duplicates"], 0)
+
+        # Re-posting identical payload must be idempotent
+        second = self.client.post("/api/v1/data/webhooks/wearable", headers=headers, json=payload)
+        self.assertEqual(second.status_code, 200)
+        body2 = second.json()
+        self.assertEqual(body2["ingested_records"], 0)
+        self.assertEqual(body2["ingested_workouts"], 0)
+        self.assertEqual(body2["skipped_duplicates"], 7)
+
+        # Verify Fitness daily endpoint reflects HealthKit active energy, exercise time, and workout
+        fitness = self.client.get("/api/v1/fitness/daily", headers=headers)
+        self.assertEqual(fitness.status_code, 200)
+        fit_data = fitness.json()
+        self.assertGreaterEqual(fit_data["rings"]["move_kcal"], 420.5)
+        self.assertGreaterEqual(fit_data["rings"]["exercise_min"], 38)
+        self.assertEqual(fit_data["steps"], 6500)
+        self.assertTrue(any(w["title"] == "Outdoor Run" for w in fit_data["workouts"]))
 
     @staticmethod
     def _extract_sse_event(raw_sse: str, target_event: str) -> dict | None:
