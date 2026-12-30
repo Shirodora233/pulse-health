@@ -103,6 +103,7 @@ class SqlAlchemyUserRepository(SqlAlchemyRepositoryBase, BaseUserRepository):
             profile = user.profile or HealthProfile(user_id=user.id)
             profile_row = self._profile_to_model(profile)
             session.add(user_row)
+            await session.flush()
             session.add(profile_row)
             await session.commit()
             return user
