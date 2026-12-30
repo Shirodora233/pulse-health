@@ -28,6 +28,7 @@ interface ChatViewProps {
   overview: OverviewResponse | null;
   locale: Locale;
   isStreaming: boolean;
+  toolStatusText: string | null;
   onBack: () => void;
   onSend: (text: string, imageFile?: File | null) => void;
   onConfirmAction: (actionId: string) => Promise<void>;
@@ -41,6 +42,7 @@ export function ChatView({
   overview,
   locale,
   isStreaming,
+  toolStatusText,
   onBack,
   onSend,
   onConfirmAction,
@@ -167,8 +169,9 @@ export function ChatView({
           </div>
         )}
 
-        {messages.map((msg) => {
+        {messages.map((msg, idx) => {
           const isUser = msg.role === "user";
+          const isLastAssistant = !isUser && idx === messages.length - 1;
           const card = msg.action_card;
           return (
             <div key={msg.id} className={`flex items-end gap-2 ${isUser ? "justify-end" : "justify-start"}`}>
@@ -184,7 +187,16 @@ export function ChatView({
                     : "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-bl-md"
                 }`}
               >
-                <div className="whitespace-pre-wrap">{msg.content}</div>
+                {isLastAssistant && isStreaming && !msg.content && (
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] animate-pulse">
+                    <span className="w-2 h-2 rounded-full bg-[#0068DA]" />
+                    <span>
+                      {toolStatusText ||
+                        (locale === "en-US" ? "Checking your health data..." : "正在整理你的健康数据...")}
+                    </span>
+                  </div>
+                )}
+                {msg.content && <div className="whitespace-pre-wrap">{msg.content}</div>}
 
                 {/* HITL Structured Action Confirmation Card */}
                 {card && (

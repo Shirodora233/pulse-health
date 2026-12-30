@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -138,7 +138,17 @@ class BaseChatRepository(ABC):
     async def add_message(self, message: ChatMessage) -> ChatMessage: ...
 
     @abstractmethod
-    async def list_messages(self, session_id: UUID, limit: int = 50) -> list[ChatMessage]: ...
+    async def list_messages(self, session_id: UUID, limit: int = 200) -> list[ChatMessage]: ...
+
+    @abstractmethod
+    async def list_uncompacted_messages(
+        self, session_id: UUID, after_ts: datetime | None
+    ) -> list[ChatMessage]: ...
+
+    @abstractmethod
+    async def update_session_compaction(
+        self, session_id: UUID, summary_text: str, compacted_before_at: datetime
+    ) -> None: ...
 
 
 class BasePendingActionRepository(ABC):

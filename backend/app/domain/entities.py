@@ -248,6 +248,8 @@ class ChatSession:
     user_id: UUID
     context_module: ModuleType
     title: str
+    summary_text: str = ""
+    compacted_before_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 

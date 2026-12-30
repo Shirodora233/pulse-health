@@ -578,6 +578,8 @@ class SqlAlchemyChatRepository(SqlAlchemyRepositoryBase, BaseChatRepository):
                     user_id=str(chat_session.user_id),
                     context_module=chat_session.context_module.value,
                     title=chat_session.title,
+                    summary_text=chat_session.summary_text,
+                    compacted_before_at=chat_session.compacted_before_at,
                     created_at=chat_session.created_at,
                     updated_at=chat_session.updated_at,
                 )
@@ -622,7 +624,7 @@ class SqlAlchemyChatRepository(SqlAlchemyRepositoryBase, BaseChatRepository):
             await session.commit()
             return message
 
-    async def list_messages(self, session_id: UUID, limit: int = 50) -> list[ChatMessage]:
+    async def list_messages(self, session_id: UUID, limit: int = 200) -> list[ChatMessage]:
         async with self._session_factory() as session:
             stmt = (
                 select(ChatMessageModel)
@@ -631,18 +633,44 @@ class SqlAlchemyChatRepository(SqlAlchemyRepositoryBase, BaseChatRepository):
                 .limit(limit)
             )
             rows = (await session.execute(stmt)).scalars().all()
-            return [
-                ChatMessage(
-                    id=UUID(r.id),
-                    session_id=UUID(r.session_id),
-                    role=ChatRole(r.role),
-                    content=r.content,
-                    attachments=list(r.attachments_json or []),
-                    action_id=UUID(r.action_id) if r.action_id else None,
-                    created_at=r.created_at,
-                )
-                for r in rows
-            ]
+            return [self._msg_to_entity(r) for r in rows]
+
+    async def list_uncompacted_messages(
+        self, session_id: UUID, after_ts: datetime | None
+    ) -> list[ChatMessage]:
+        async with self._session_factory() as session:
+            conditions = [ChatMessageModel.session_id == str(session_id)]
+            if after_ts is not None:
+                conditions.append(ChatMessageModel.created_at > after_ts)
+            stmt = (
+                select(ChatMessageModel)
+                .where(and_(*conditions))
+                .order_by(ChatMessageModel.created_at.asc())
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+            return [self._msg_to_entity(r) for r in rows]
+
+    async def update_session_compaction(
+        self, session_id: UUID, summary_text: str, compacted_before_at: datetime
+    ) -> None:
+        async with self._session_factory() as session:
+            row = await session.get(ChatSessionModel, str(session_id))
+            if row:
+                row.summary_text = summary_text
+                row.compacted_before_at = compacted_before_at
+                await session.commit()
+
+    @staticmethod
+    def _msg_to_entity(r: ChatMessageModel) -> ChatMessage:
+        return ChatMessage(
+            id=UUID(r.id),
+            session_id=UUID(r.session_id),
+            role=ChatRole(r.role),
+            content=r.content,
+            attachments=list(r.attachments_json or []),
+            action_id=UUID(r.action_id) if r.action_id else None,
+            created_at=r.created_at,
+        )
 
     @staticmethod
     def _session_to_entity(row: ChatSessionModel) -> ChatSession:
@@ -651,6 +679,8 @@ class SqlAlchemyChatRepository(SqlAlchemyRepositoryBase, BaseChatRepository):
             user_id=UUID(row.user_id),
             context_module=ModuleType(row.context_module),
             title=row.title,
+            summary_text=row.summary_text or "",
+            compacted_before_at=row.compacted_before_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )

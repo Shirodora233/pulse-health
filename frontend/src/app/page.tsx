@@ -42,6 +42,7 @@ export default function PulseHealthApp() {
   const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [toolStatusText, setToolStatusText] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -192,6 +193,27 @@ export default function PulseHealthApp() {
     refreshAllData();
   }, [refreshAllData]);
 
+  // Restore persisted chat session and message history on login/reload
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    apiClient.setToken(token);
+    apiClient
+      .listChatSessions()
+      .then(async (sessions) => {
+        if (cancelled || sessions.length === 0) return;
+        const latest = sessions[0];
+        const detail = await apiClient.getChatSession(latest.id);
+        if (cancelled) return;
+        setChatSessionId(detail.id);
+        setChatMessages(detail.messages);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -243,10 +265,15 @@ export default function PulseHealthApp() {
 
     setChatMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
     setIsStreaming(true);
+    setToolStatusText(null);
 
     try {
       await apiClient.streamMessage(sid, text, mod, imageFile ?? null, {
+        onToolStatus: (statusText) => {
+          setToolStatusText(statusText);
+        },
         onTextDelta: (delta) => {
+          setToolStatusText(null);
           setChatMessages((prev) =>
             prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
           );
@@ -261,11 +288,13 @@ export default function PulseHealthApp() {
         },
         onDone: () => {
           setIsStreaming(false);
+          setToolStatusText(null);
           refreshAllData();
         },
       });
     } catch (err) {
       setIsStreaming(false);
+      setToolStatusText(null);
       showToast(err instanceof Error ? err.message : "Chat error");
     }
   }
@@ -435,6 +464,7 @@ export default function PulseHealthApp() {
           overview={overview}
           locale={locale}
           isStreaming={isStreaming}
+          toolStatusText={toolStatusText}
           onBack={() => setActiveTab(chatContext)}
           onSend={(text, img) => sendChatMessage(text, img)}
           onConfirmAction={handleConfirmAction}

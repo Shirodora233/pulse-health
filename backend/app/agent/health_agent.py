@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.tools import ToolRegistry
 from app.domain.entities import (
@@ -180,6 +181,12 @@ class HealthAgent:
     )
     LOG_VERBS: tuple[str, ...] = ("log", "add", "record", "track", "did", "ate", "had", "记录", "记一下", "打卡", "刚", "吃了")
 
+    FRIENDLY_TOOL_STATUS: dict[str, tuple[str, str]] = {
+        "get_vitals_trend": ("正在翻看你近几天的体征变化...", "Looking through your recent vitals trend..."),
+        "get_recent_meals": ("正在核对你最近的饮食记录...", "Checking your recent meal logs..."),
+        "get_recent_workouts": ("正在翻找你最近的运动记录...", "Reviewing your recent workouts..."),
+    }
+
     def __init__(
         self,
         llm: BaseLLMProvider,
@@ -187,12 +194,14 @@ class HealthAgent:
         chat_repo: BaseChatRepository,
         guardrail: SafetyGuardrail,
         memory_manager: MemoryManager,
+        compactor: ConversationCompactor | None = None,
     ) -> None:
         self._llm = llm
         self._tools = tool_registry
         self._chat_repo = chat_repo
         self._guardrail = guardrail
         self._memory = memory_manager
+        self._compactor = compactor
 
     @staticmethod
     def _is_english(text: str) -> bool:
@@ -293,6 +302,18 @@ class HealthAgent:
         # 4. Live LLM Native Function Calling Path (Pre-injected Today Context + Multi-turn Read/Write Tools)
         if self._llm.is_live:
             mem_text = "; ".join(m.content for m in memories) if memories else ("None yet" if en else "暂无")
+            if self._compactor:
+                summary_text, history_msgs = await self._compactor.prepare_context(user_id, session_id)
+            else:
+                summary_text = ""
+                raw_hist = await self._chat_repo.list_messages(session_id, limit=20)
+                history_msgs = [
+                    {"role": h.role.value, "content": h.content}
+                    for h in raw_hist
+                    if h.role in (ChatRole.USER, ChatRole.ASSISTANT)
+                ]
+
+            summary_block = f"\nEarlier Conversation Summary: {summary_text}" if summary_text else ""
             system_prompt = (
                 "You are Pulse Health AI, an empathetic, concise personal health companion. "
                 "Never diagnose medical conditions. Always reply in the same language as the user. "
@@ -304,12 +325,12 @@ class HealthAgent:
                 f"Today's Live Summary: {json.dumps(ctx, ensure_ascii=False)}\n"
                 f"User Long-Term Memory: {mem_text}\n"
                 f"Active Module: {context_module.value}"
+                f"{summary_block}"
             )
-            history = await self._chat_repo.list_messages(session_id, limit=10)
-            messages_payload: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-            for h in history:
-                if h.role in (ChatRole.USER, ChatRole.ASSISTANT):
-                    messages_payload.append({"role": h.role.value, "content": h.content})
+            messages_payload: list[dict[str, Any]] = [
+                {"role": "system", "content": system_prompt},
+                *history_msgs,
+            ]
 
             schemas = self._tools.openai_schemas()
             direct_content = ""
@@ -405,7 +426,11 @@ class HealthAgent:
                     except json.JSONDecodeError:
                         parsed_args = {}
                     if fn_name in self._tools.list_names():
-                        yield AgentEvent("tool_call", {"tool": fn_name, "args": parsed_args})
+                        zh_hint, en_hint = self.FRIENDLY_TOOL_STATUS.get(
+                            fn_name,
+                            ("正在核对你的健康记录...", "Checking your health records..."),
+                        )
+                        yield AgentEvent("tool_status", {"text": en_hint if en else zh_hint})
                         tool_res = await self._tools.get(fn_name).execute(user_id, session_id, parsed_args)
                         obs_content = json.dumps(tool_res.data, ensure_ascii=False)
                     else:
@@ -441,6 +466,8 @@ class HealthAgent:
             await self._chat_repo.add_message(
                 ChatMessage.create(session_id=session_id, role=ChatRole.ASSISTANT, content=final_text)
             )
+            if self._compactor:
+                await self._compactor.schedule_background_if_needed(user_id, session_id)
             yield AgentEvent("done", {})
             return
 

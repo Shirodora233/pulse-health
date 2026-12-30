@@ -14,6 +14,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
 
 export interface SSECallbacks {
   onTextDelta: (delta: string) => void;
+  onToolStatus?: (text: string) => void;
   onActionCard: (card: ActionCardData) => void;
   onQuickReplies: (items: string[]) => void;
   onDone: () => void;
@@ -181,6 +182,10 @@ export class PulseApiClient {
     });
   }
 
+  async listChatSessions(): Promise<Array<{ id: string; context_module: string; title: string; updated_at: string }>> {
+    return this.request("/chat/sessions");
+  }
+
   async getChatSession(sessionId: string): Promise<{ id: string; messages: ChatMessageItem[] }> {
     return this.request(`/chat/sessions/${sessionId}`);
   }
@@ -243,6 +248,8 @@ export class PulseApiClient {
         const parsed = JSON.parse(dataStr);
         if (eventName === "text_delta" && parsed.delta) {
           callbacks.onTextDelta(parsed.delta);
+        } else if (eventName === "tool_status" && parsed.text) {
+          callbacks.onToolStatus?.(String(parsed.text));
         } else if (eventName === "action_card") {
           callbacks.onActionCard(parsed as ActionCardData);
         } else if (eventName === "quick_replies" && Array.isArray(parsed.items)) {

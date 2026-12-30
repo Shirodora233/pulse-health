@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent, MemoryManager
 from app.agent.tools import (
@@ -128,12 +129,14 @@ class DIContainer:
             self.plan_repo,
             self.guardrail,
         )
+        self.compactor = ConversationCompactor(self.chat_repo, self.llm_provider)
         self.health_agent = HealthAgent(
             self.llm_provider,
             self.tool_registry,
             self.chat_repo,
             self.guardrail,
             self.memory_manager,
+            self.compactor,
         )
 
         # Application Services

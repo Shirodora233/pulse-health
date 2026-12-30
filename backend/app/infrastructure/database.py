@@ -160,6 +160,8 @@ class ChatSessionModel(ORMBase):
     )
     context_module: Mapped[str] = mapped_column(String(32), default="overview", nullable=False)
     title: Mapped[str] = mapped_column(String(160), default="New Chat", nullable=False)
+    summary_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    compacted_before_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -234,6 +236,13 @@ class DatabaseManager:
             if self._database_url.startswith("postgresql"):
                 await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(ORMBase.metadata.create_all)
+            if self._database_url.startswith("postgresql"):
+                await conn.execute(
+                    text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS summary_text TEXT NOT NULL DEFAULT ''")
+                )
+                await conn.execute(
+                    text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS compacted_before_at TIMESTAMPTZ")
+                )
 
     async def dispose(self) -> None:
         await self._engine.dispose()
