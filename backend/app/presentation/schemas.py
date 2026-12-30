@@ -130,3 +130,26 @@ class ProactiveSuggestionRequest(BaseModel):
 class ApplyProactivePlanRequest(BaseModel):
     date: str | None = None
     proposed_action: dict[str, Any]
+
+
+class CreateSleepRequest(BaseModel):
+    sleep_date: str | None = None
+    bedtime: str = Field(default="23:15", max_length=16)
+    wake_time: str = Field(default="07:00", max_length=16)
+    duration_min: int = Field(ge=30, le=1200)
+    deep_min: int | None = Field(default=None, ge=0, le=600)
+    rem_min: int | None = Field(default=None, ge=0, le=600)
+    awake_min: int | None = Field(default=None, ge=0, le=300)
+    sleep_score: int | None = Field(default=None, ge=1, le=100)
+    notes: str = Field(default="", max_length=500)
+
+
+class UpdateSleepRequest(BaseModel):
+    bedtime: str | None = Field(default=None, max_length=16)
+    wake_time: str | None = Field(default=None, max_length=16)
+    duration_min: int | None = Field(default=None, ge=30, le=1200)
+    deep_min: int | None = Field(default=None, ge=0, le=600)
+    rem_min: int | None = Field(default=None, ge=0, le=600)
+    awake_min: int | None = Field(default=None, ge=0, le=300)
+    sleep_score: int | None = Field(default=None, ge=1, le=100)
+    notes: str | None = Field(default=None, max_length=500)

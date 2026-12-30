@@ -15,6 +15,7 @@ from app.domain.entities import (
     MealLog,
     MemoryEntry,
     PendingAction,
+    SleepLog,
     User,
     VitalRecord,
     WorkoutLog,
@@ -91,6 +92,29 @@ class BaseMealRepository(ABC):
 
     @abstractmethod
     async def delete(self, user_id: UUID, meal_id: UUID) -> bool: ...
+
+    @abstractmethod
+    async def delete_by_user(self, user_id: UUID) -> None: ...
+
+
+class BaseSleepRepository(ABC):
+    @abstractmethod
+    async def create(self, log: SleepLog) -> SleepLog: ...
+
+    @abstractmethod
+    async def get_by_id(self, user_id: UUID, sleep_id: UUID) -> SleepLog | None: ...
+
+    @abstractmethod
+    async def get_by_date(self, user_id: UUID, sleep_date: date) -> SleepLog | None: ...
+
+    @abstractmethod
+    async def list_by_range(self, user_id: UUID, start_date: date, end_date: date) -> list[SleepLog]: ...
+
+    @abstractmethod
+    async def update(self, log: SleepLog) -> SleepLog: ...
+
+    @abstractmethod
+    async def delete(self, user_id: UUID, sleep_id: UUID) -> bool: ...
 
     @abstractmethod
     async def delete_by_user(self, user_id: UUID) -> None: ...

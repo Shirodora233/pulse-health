@@ -15,6 +15,7 @@ from app.domain.entities import (
     HealthProfile,
     MealLog,
     MemoryEntry,
+    SleepLog,
     User,
     WorkoutLog,
 )
@@ -25,6 +26,7 @@ from app.domain.repositories import (
     BaseMealRepository,
     BaseMemoryRepository,
     BasePlanRepository,
+    BaseSleepRepository,
     BaseUserRepository,
     BaseVitalRepository,
     BaseWorkoutRepository,
@@ -51,6 +53,7 @@ class DemoSeedService:
         memory_repo: BaseMemoryRepository,
         adapter_registry: WearableAdapterRegistry,
         llm: BaseLLMProvider,
+        sleep_repo: BaseSleepRepository | None = None,
     ) -> None:
         self._vital_repo = vital_repo
         self._workout_repo = workout_repo
@@ -59,6 +62,7 @@ class DemoSeedService:
         self._memory_repo = memory_repo
         self._adapters = adapter_registry
         self._llm = llm
+        self._sleep_repo = sleep_repo
 
     async def seed_user_data(
         self, user_id: UUID, scenario: str = "hrv_watch", clear_existing: bool = True
@@ -68,6 +72,8 @@ class DemoSeedService:
             await self._workout_repo.delete_by_user(user_id)
             await self._meal_repo.delete_by_user(user_id)
             await self._plan_repo.delete_by_user(user_id)
+            if self._sleep_repo:
+                await self._sleep_repo.delete_by_user(user_id)
 
         sim_adapter = self._adapters.get("simulator")
         vitals = sim_adapter.parse_records(user_id, {"scenario": scenario, "days": 7})
@@ -161,8 +167,48 @@ class DemoSeedService:
             DailyPlanItem.create(user_id, today, ModuleType.FOOD, "Balanced Lunch Bowl", "Lean fish & complex carbs", 620, "kcal", True, 1),
             DailyPlanItem.create(user_id, today, ModuleType.FOOD, "Light Fiber Dinner", "Veggies + lean protein", 450, "kcal", False, 2),
         ]
+        sleep_plans = [
+            DailyPlanItem.create(user_id, today, ModuleType.SLEEP, "Screen-Free Wind Down", "Avoid blue light 30 min before bed", 30, "min", False, 0),
+            DailyPlanItem.create(user_id, today, ModuleType.SLEEP, "Target Bedtime 23:00", "Consistent circadian rhythm", 480, "min", False, 1),
+            DailyPlanItem.create(user_id, today, ModuleType.SLEEP, "5-Min Box Breathing", "Lower resting HR before sleep", 5, "min", False, 2),
+        ]
         await self._plan_repo.replace_for_date_and_module(user_id, today, ModuleType.FITNESS, fitness_plans)
         await self._plan_repo.replace_for_date_and_module(user_id, today, ModuleType.FOOD, food_plans)
+        await self._plan_repo.replace_for_date_and_module(user_id, today, ModuleType.SLEEP, sleep_plans)
+
+        if self._sleep_repo:
+            for offset in range(6, -1, -1):
+                s_date = today - timedelta(days=offset)
+                if offset == 0:
+                    if scenario == "hrv_watch":
+                        dur, deep, rem, awake, score, bed, wake, hr, hrv = 385, 62, 82, 34, 74, "23:40", "06:05", 61, 31
+                    elif scenario == "high_intensity":
+                        dur, deep, rem, awake, score, bed, wake, hr, hrv = 465, 98, 106, 22, 85, "23:05", "06:50", 56, 48
+                    else:
+                        dur, deep, rem, awake, score, bed, wake, hr, hrv = 490, 108, 114, 18, 88, "22:50", "07:00", 54, 51
+                else:
+                    dur = 435 + (offset % 3) * 20
+                    deep = int(round(dur * 0.21))
+                    rem = int(round(dur * 0.23))
+                    awake = 22 + (offset % 2) * 6
+                    score = 78 + (offset % 3) * 4
+                    bed, wake, hr, hrv = "23:15", "06:45", 58, 44 + (offset % 3) * 2
+                await self._sleep_repo.create(
+                    SleepLog.create(
+                        user_id=user_id,
+                        sleep_date=s_date,
+                        bedtime=bed,
+                        wake_time=wake,
+                        duration_min=dur,
+                        deep_min=deep,
+                        rem_min=rem,
+                        awake_min=awake,
+                        sleep_score=score,
+                        avg_hr_bpm=hr,
+                        avg_hrv_ms=hrv,
+                        source="simulator",
+                    )
+                )
 
         existing_memories = await self._memory_repo.list_all(user_id)
         if not existing_memories:
@@ -396,6 +442,7 @@ class HealthDashboardService:
         calorie_estimator: CalorieEstimator,
         ai_insights: AIInsightGenerator | None = None,
         plan_linker: PlanLogLinker | None = None,
+        sleep_repo: BaseSleepRepository | None = None,
     ) -> None:
         self._user_repo = user_repo
         self._vital_repo = vital_repo
@@ -408,6 +455,7 @@ class HealthDashboardService:
         self._estimator = calorie_estimator
         self._ai_insights = ai_insights
         self._plan_linker = plan_linker
+        self._sleep_repo = sleep_repo
 
     async def get_overview(self, user_id: UUID, target_date: date, locale: str) -> dict[str, Any]:
         user = await self._user_repo.get_by_id(user_id)
@@ -445,9 +493,10 @@ class HealthDashboardService:
         baseline_steps = [v.value for v in baseline_vitals if v.metric_type == MetricType.STEPS]
         avg_steps = int(round(mean(baseline_steps))) if baseline_steps else 4820
 
+        sleep_log = await self._sleep_repo.get_by_date(user_id, target_date) if self._sleep_repo else None
         sleep_scores = [v.value for v in day_vitals if v.metric_type == MetricType.SLEEP_SCORE]
         readiness_scores = [v.value for v in day_vitals if v.metric_type == MetricType.READINESS_SCORE]
-        sleep_val = int(round(sleep_scores[-1])) if sleep_scores else 74
+        sleep_val = sleep_log.sleep_score if sleep_log else (int(round(sleep_scores[-1])) if sleep_scores else 74)
         readiness_val = int(round(readiness_scores[-1])) if readiness_scores else 7
 
         return {
@@ -471,7 +520,12 @@ class HealthDashboardService:
                 "calorie_goal": goals.calorie_goal_kcal,
             },
             "dock_preview": {
-                "sleep": {"score": sleep_val, "label": "OK" if sleep_val >= 70 else "Fair", "readonly": True},
+                "sleep": {
+                    "score": sleep_val,
+                    "label": "Good" if sleep_val >= 80 else ("OK" if sleep_val >= 70 else "Fair"),
+                    "duration_min": sleep_log.duration_min if sleep_log else 420,
+                    "readonly": False,
+                },
                 "readiness": {"score": readiness_val, "label": "Ready" if readiness_val >= 7 else "Recover", "readonly": True},
             },
         }
@@ -628,6 +682,15 @@ class HealthDashboardService:
                 "meals": [m.title for m in meals],
             }
             fb_sev = InsightSeverity.INFO
+        elif module == ModuleType.SLEEP:
+            sleep_log = await self._sleep_repo.get_by_date(user_id, target_date) if self._sleep_repo else None
+            fb_title, fb_body = self._sleep_fallback_summary(sleep_log, locale)
+            facts = {
+                "sleep": self._sleep_to_dict(sleep_log) if sleep_log else None,
+                "hrv_ms": heart.latest_hrv_ms,
+                "hrv_delta_ms": heart.hrv_delta_ms,
+            }
+            fb_sev = InsightSeverity.WATCH if (sleep_log and sleep_log.sleep_score < 75) else InsightSeverity.INFO
         else:
             module = ModuleType.OVERVIEW
             fb_sev, fb_title, fb_body = self._anomaly.build_overview_insight(heart, rings, locale=locale)
@@ -660,6 +723,140 @@ class HealthDashboardService:
             "headline": headline,
             "body": body,
             "needs_ai_refresh": False,
+        }
+
+    async def get_sleep_daily(self, user_id: UUID, target_date: date, locale: str) -> dict[str, Any]:
+        sleep_log = await self._sleep_repo.get_by_date(user_id, target_date) if self._sleep_repo else None
+        trend_logs = (
+            await self._sleep_repo.list_by_range(user_id, target_date - timedelta(days=6), target_date)
+            if self._sleep_repo
+            else []
+        )
+        plans = await self._plan_repo.list_by_date_and_module(user_id, target_date, ModuleType.SLEEP)
+        title, body = self._sleep_fallback_summary(sleep_log, locale)
+        needs_ai_refresh = False
+        if self._ai_insights and sleep_log:
+            _, title, body, needs_ai_refresh = await self._ai_insights.get_instant_or_fallback(
+                user_id=user_id,
+                target_date=target_date,
+                module=ModuleType.SLEEP,
+                locale=locale,
+                facts={"sleep": self._sleep_to_dict(sleep_log)},
+                fallback_severity=InsightSeverity.INFO,
+                fallback_headline=title,
+                fallback_body=body,
+            )
+        return {
+            "date": target_date.isoformat(),
+            "sleep": self._sleep_to_dict(sleep_log) if sleep_log else None,
+            "summary": {"title": title, "body": body, "needs_ai_refresh": needs_ai_refresh},
+            "trend_7d": [
+                {
+                    "date": s.sleep_date.isoformat(),
+                    "duration_min": s.duration_min,
+                    "sleep_score": s.sleep_score,
+                }
+                for s in trend_logs
+            ],
+            "plans": [self._plan_to_dict(p) for p in plans],
+        }
+
+    async def create_sleep_log(self, user_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self._sleep_repo:
+            raise ValueError("Sleep repository unavailable")
+        sdate = date.fromisoformat(str(payload.get("sleep_date") or date.today().isoformat()))
+        log = SleepLog.create(
+            user_id=user_id,
+            sleep_date=sdate,
+            bedtime=str(payload.get("bedtime") or "23:15"),
+            wake_time=str(payload.get("wake_time") or "07:00"),
+            duration_min=int(payload["duration_min"]),
+            deep_min=payload.get("deep_min"),
+            rem_min=payload.get("rem_min"),
+            light_min=payload.get("light_min"),
+            awake_min=payload.get("awake_min"),
+            sleep_score=payload.get("sleep_score"),
+            avg_hr_bpm=payload.get("avg_hr_bpm"),
+            avg_hrv_ms=payload.get("avg_hrv_ms"),
+            notes=str(payload.get("notes") or ""),
+            source="manual",
+        )
+        await self._sleep_repo.create(log)
+        return self._sleep_to_dict(log)
+
+    async def update_sleep_log(
+        self, user_id: UUID, sleep_id: UUID, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        if not self._sleep_repo:
+            return None
+        existing = await self._sleep_repo.get_by_id(user_id, sleep_id)
+        if not existing:
+            return None
+        updated = SleepLog.create(
+            user_id=user_id,
+            sleep_date=existing.sleep_date,
+            bedtime=str(payload.get("bedtime", existing.bedtime)),
+            wake_time=str(payload.get("wake_time", existing.wake_time)),
+            duration_min=int(payload.get("duration_min", existing.duration_min)),
+            deep_min=payload.get("deep_min", existing.deep_min),
+            rem_min=payload.get("rem_min", existing.rem_min),
+            awake_min=payload.get("awake_min", existing.awake_min),
+            sleep_score=payload.get("sleep_score"),
+            avg_hr_bpm=payload.get("avg_hr_bpm", existing.avg_hr_bpm),
+            avg_hrv_ms=payload.get("avg_hrv_ms", existing.avg_hrv_ms),
+            notes=str(payload.get("notes", existing.notes)),
+            source=existing.source,
+        )
+        updated.id = existing.id
+        await self._sleep_repo.update(updated)
+        return self._sleep_to_dict(updated)
+
+    async def delete_sleep_log(self, user_id: UUID, sleep_id: UUID) -> bool:
+        if not self._sleep_repo:
+            return False
+        return await self._sleep_repo.delete(user_id, sleep_id)
+
+    @staticmethod
+    def _sleep_fallback_summary(sleep_log: SleepLog | None, locale: str) -> tuple[str, str]:
+        en = locale.startswith("en")
+        if not sleep_log:
+            return (
+                ("No Sleep Logged", "Log last night's sleep or tell the AI when you slept to track recovery.")
+                if en
+                else ("尚未记录睡眠", "手动记录昨晚睡眠，或在聊天里直接告诉我几点睡、几点起即可自动分析睡眠分期。")
+            )
+        hrs = sleep_log.duration_min // 60
+        mins = sleep_log.duration_min % 60
+        if sleep_log.sleep_score >= 82:
+            return (
+                ("Restorative Sleep", f"You slept {hrs}h {mins}m with {sleep_log.deep_min} min of deep sleep ({sleep_log.efficiency_pct()}% efficiency). Great recovery!")
+                if en
+                else ("恢复充分", f"昨晚睡眠 {hrs} 小时 {mins} 分，深睡 {sleep_log.deep_min} 分钟，睡眠效率 {sleep_log.efficiency_pct()}%，身体恢复很扎实。")
+            )
+        return (
+            ("Room to Recover", f"You logged {hrs}h {mins}m (score {sleep_log.sleep_score}) with {sleep_log.deep_min} min deep sleep. Aim for an earlier wind-down tonight.")
+            if en
+            else ("睡眠略有欠账", f"昨晚共睡 {hrs} 小时 {mins} 分（评分 {sleep_log.sleep_score}），深睡 {sleep_log.deep_min} 分钟。今晚建议提前 30 分钟放下屏幕放松入睡。")
+        )
+
+    @staticmethod
+    def _sleep_to_dict(s: SleepLog) -> dict[str, Any]:
+        return {
+            "id": str(s.id),
+            "sleep_date": s.sleep_date.isoformat(),
+            "bedtime": s.bedtime,
+            "wake_time": s.wake_time,
+            "duration_min": s.duration_min,
+            "deep_min": s.deep_min,
+            "rem_min": s.rem_min,
+            "light_min": s.light_min,
+            "awake_min": s.awake_min,
+            "sleep_score": s.sleep_score,
+            "efficiency_pct": s.efficiency_pct(),
+            "avg_hr_bpm": s.avg_hr_bpm,
+            "avg_hrv_ms": s.avg_hrv_ms,
+            "notes": s.notes,
+            "source": s.source,
         }
 
     async def create_workout(self, user_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:

@@ -18,6 +18,7 @@ from app.domain.entities import (
     MealLog,
     MemoryEntry,
     PendingAction,
+    SleepLog,
     WorkoutLog,
 )
 from app.domain.enums import ActionType, ChatRole, MemoryCategory, ModuleType
@@ -28,6 +29,7 @@ from app.domain.repositories import (
     BaseMemoryRepository,
     BasePendingActionRepository,
     BasePlanRepository,
+    BaseSleepRepository,
     BaseWorkoutRepository,
 )
 from app.domain.value_objects import AgentEvent, MacroNutrients
@@ -156,6 +158,7 @@ class ActionConfirmationManager:
         plan_repo: BasePlanRepository,
         guardrail: SafetyGuardrail,
         plan_linker: PlanLogLinker | None = None,
+        sleep_repo: BaseSleepRepository | None = None,
     ) -> None:
         self._action_repo = action_repo
         self._workout_repo = workout_repo
@@ -163,6 +166,7 @@ class ActionConfirmationManager:
         self._plan_repo = plan_repo
         self._guardrail = guardrail
         self._plan_linker = plan_linker
+        self._sleep_repo = sleep_repo
 
     async def confirm(
         self, user_id: UUID, action_id: UUID, updated_payload: dict[str, Any] | None = None
@@ -231,6 +235,27 @@ class ActionConfirmationManager:
                 "title": meal.title,
                 "calories_kcal": meal.macros.calories_kcal,
                 "linked_plan": linked_plan,
+            }
+        elif action.action_type == ActionType.LOG_SLEEP and self._sleep_repo:
+            sdate = date.fromisoformat(str(p.get("sleep_date") or date.today().isoformat()))
+            sleep_log = SleepLog.create(
+                user_id=user_id,
+                sleep_date=sdate,
+                bedtime=str(p.get("bedtime") or "23:15"),
+                wake_time=str(p.get("wake_time") or "07:00"),
+                duration_min=int(p.get("duration_min", 450)),
+                deep_min=int(p["deep_min"]) if p.get("deep_min") is not None else None,
+                rem_min=int(p["rem_min"]) if p.get("rem_min") is not None else None,
+                awake_min=int(p["awake_min"]) if p.get("awake_min") is not None else None,
+                notes=str(p.get("notes") or ""),
+                source="agent_confirmed",
+            )
+            await self._sleep_repo.create(sleep_log)
+            created_record = {
+                "type": "sleep",
+                "id": str(sleep_log.id),
+                "duration_min": sleep_log.duration_min,
+                "sleep_score": sleep_log.sleep_score,
             }
         elif action.action_type == ActionType.UPDATE_PLAN:
             op = str(p.get("operation", "add")).lower()
@@ -327,6 +352,7 @@ class HealthAgent:
         "get_recent_meals": ("正在核对你最近的饮食记录...", "Checking your recent meal logs..."),
         "get_recent_workouts": ("正在翻找你最近的运动记录...", "Reviewing your recent workouts..."),
         "get_daily_plans": ("正在翻看你的今日与近期健康安排...", "Checking your daily health plans..."),
+        "get_recent_sleep": ("正在翻看你近几晚的睡眠记录...", "Reviewing your recent sleep logs..."),
     }
 
     def __init__(
@@ -464,8 +490,8 @@ class HealthAgent:
                 "Intelligent UI visual cards using fenced ```ui code blocks containing STRICT valid JSON (no comments). "
                 "IMPORTANT: NEVER use ```ui blocks to draw fake confirmation cards or pending logs! "
                 "```ui is ONLY for read-only data visualizations. "
-                "Whenever the user wants to log/record/add a workout, meal, or plan item (or asks for a confirmation card), "
-                "you MUST call the real function tool (log_workout, log_meal, or update_daily_plan) — the app automatically renders the interactive Confirm/Cancel card from your tool call.\n"
+                "Whenever the user wants to log/record/add a workout, meal, sleep, or plan item (or asks for a confirmation card), "
+                "you MUST call the real function tool (log_workout, log_meal, log_sleep, or update_daily_plan) — the app automatically renders the interactive Confirm/Cancel card from your tool call.\n"
                 "Supported ```ui card schemas:\n"
                 '1. Smooth Trend Line Chart: {"type":"line_chart","title":"HRV 趋势","metric":"HRV","value":"31","unit":"ms","color":"#0068DA","points":[{"label":"12/24","value":44},{"label":"12/30","value":31}]}\n'
                 '2. Multi-Metric KPI Grid: {"type":"kpi_grid","title":"核心体征","items":[{"label":"静息心率","value":"68","unit":"bpm","delta":"典型区间","trend":"neutral"},{"label":"恢复期 HRV","value":"31","unit":"ms","delta":"↓ 15 ms","trend":"down"}]}\n'
@@ -473,8 +499,8 @@ class HealthAgent:
                 '4. Macro/Metric Bar List: {"type":"bar_list","title":"今日营养分布","items":[{"label":"蛋白质","value":96,"target":130,"unit":"g","color":"#34C759"}]}\n'
                 "Today's live summary (including today_heart_samples with intra-day timestamps) is pre-injected below. "
                 "CRITICAL: Always treat Today's Live Summary as the single source of truth; if earlier conversation messages mention outdated numbers from before a data refresh, ignore the old numbers and use Today's Live Summary. "
-                "If the user asks about multi-day trends, past days, or specific meal/workout/plan details, "
-                "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts, get_daily_plans). "
+                "If the user asks about multi-day trends, past days, or specific meal/workout/sleep/plan details, "
+                "call the read-only query tools (get_vitals_trend, get_recent_meals, get_recent_workouts, get_recent_sleep, get_daily_plans). "
                 "When the user wants to log a workout, log a meal, or add to Today's Plan, "
                 "you MUST call the write tool (log_workout, log_meal, or update_daily_plan) with realistic estimates.\n"
                 f"Today's Live Summary: {json.dumps(ctx, ensure_ascii=False)}\n"
@@ -557,6 +583,7 @@ class HealthAgent:
                     action_type_map = {
                         "log_workout": ActionType.LOG_WORKOUT.value,
                         "log_meal": ActionType.LOG_MEAL.value,
+                        "log_sleep": ActionType.LOG_SLEEP.value,
                         "update_daily_plan": ActionType.UPDATE_PLAN.value,
                     }
                     yield AgentEvent(

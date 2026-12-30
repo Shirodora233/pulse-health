@@ -125,3 +125,83 @@ export function MacroRingSVG({ macros, size = 180, showCenter = false }: MacroRi
     </div>
   );
 }
+
+interface SleepRingProps {
+  score: number;
+  durationMin: number;
+  deepMin: number;
+  remMin: number;
+  lightMin: number;
+  awakeMin: number;
+  size?: number;
+  showCenter?: boolean;
+}
+
+export function SleepRingSVG({
+  score,
+  durationMin,
+  deepMin,
+  remMin,
+  lightMin,
+  awakeMin,
+  size = 180,
+  showCenter = false,
+}: SleepRingProps) {
+  const r = 74;
+  const circumference = 2 * Math.PI * r;
+  const total = Math.max(deepMin + remMin + lightMin + awakeMin, 1);
+
+  const segments = [
+    { ratio: deepMin / total, color: "#2D7FF9" },
+    { ratio: remMin / total, color: "#34C759" },
+    { ratio: lightMin / total, color: "#5AC8FA" },
+    { ratio: awakeMin / total, color: "#FF9500" },
+  ];
+
+  let cumulative = 0;
+  const hrs = Math.floor(durationMin / 60);
+  const mins = durationMin % 60;
+
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+      <svg viewBox="0 0 200 200" width={size} height={size} className="-rotate-90">
+        <circle
+          cx="100"
+          cy="100"
+          r={r}
+          fill="none"
+          stroke="var(--bg-track)"
+          strokeWidth={size < 60 ? 22 : 20}
+        />
+        {segments.map((seg, idx) => {
+          const arcLen = Math.max(seg.ratio * circumference - 12, 5);
+          const offset = -cumulative * circumference;
+          cumulative += seg.ratio;
+          return (
+            <circle
+              key={idx}
+              cx="100"
+              cy="100"
+              r={r}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth={size < 60 ? 22 : 20}
+              strokeLinecap="round"
+              strokeDasharray={`${arcLen} ${circumference}`}
+              strokeDashoffset={offset}
+              className="transition-all duration-500 ease-out"
+            />
+          );
+        })}
+      </svg>
+      {showCenter && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-[32px] font-bold leading-none tabular-nums">{score}</span>
+          <span className="text-xs font-medium text-[var(--text-muted)] mt-1 tabular-nums">
+            {hrs}h {mins}m
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

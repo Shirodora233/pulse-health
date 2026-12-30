@@ -38,6 +38,7 @@ class ChatRole(str, Enum):
 class ActionType(str, Enum):
     LOG_WORKOUT = "log_workout"
     LOG_MEAL = "log_meal"
+    LOG_SLEEP = "log_sleep"
     UPDATE_PLAN = "update_plan"
     SAVE_MEMORY = "save_memory"
 

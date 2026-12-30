@@ -1,6 +1,6 @@
 export type Locale = "zh-CN" | "en-US";
 export type ThemeMode = "system" | "light" | "dark";
-export type TabView = "overview" | "fitness" | "food" | "chat" | "profile";
+export type TabView = "overview" | "fitness" | "food" | "sleep" | "chat" | "profile";
 
 export interface AuthUser {
   id: string;
@@ -134,9 +134,35 @@ export interface FoodDailyResponse {
   meals: MealItem[];
 }
 
+export interface SleepLogItem {
+  id: string;
+  sleep_date: string;
+  bedtime: string;
+  wake_time: string;
+  duration_min: number;
+  deep_min: number;
+  rem_min: number;
+  light_min: number;
+  awake_min: number;
+  sleep_score: number;
+  efficiency_pct: number;
+  avg_hr_bpm: number | null;
+  avg_hrv_ms: number | null;
+  notes: string;
+  source: string;
+}
+
+export interface SleepDailyResponse {
+  date: string;
+  sleep: SleepLogItem | null;
+  summary: { title: string; body: string; needs_ai_refresh?: boolean };
+  trend_7d: Array<{ date: string; duration_min: number; sleep_score: number }>;
+  plans: PlanItem[];
+}
+
 export interface ActionCardData {
   action_id: string;
-  action_type: "log_workout" | "log_meal" | "update_plan" | "save_memory";
+  action_type: "log_workout" | "log_meal" | "log_sleep" | "update_plan" | "save_memory";
   status: "pending" | "confirmed" | "cancelled";
   summary?: string;
   payload: Record<string, unknown>;

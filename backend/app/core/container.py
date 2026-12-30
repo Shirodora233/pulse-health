@@ -8,9 +8,11 @@ from app.agent.plan_linker import PlanLogLinker
 from app.agent.tools import (
     GetDailyPlansTool,
     GetRecentMealsTool,
+    GetRecentSleepTool,
     GetRecentWorkoutsTool,
     GetVitalsTrendTool,
     LogMealTool,
+    LogSleepTool,
     LogWorkoutTool,
     QueryHealthContextTool,
     ToolRegistry,
@@ -42,6 +44,7 @@ from app.infrastructure.repositories import (
     SqlAlchemyMemoryRepository,
     SqlAlchemyPendingActionRepository,
     SqlAlchemyPlanRepository,
+    SqlAlchemySleepRepository,
     SqlAlchemyUserRepository,
     SqlAlchemyVitalRepository,
     SqlAlchemyWorkoutRepository,
@@ -80,6 +83,7 @@ class DIContainer:
         self.vital_repo = SqlAlchemyVitalRepository(sf)
         self.workout_repo = SqlAlchemyWorkoutRepository(sf)
         self.meal_repo = SqlAlchemyMealRepository(sf)
+        self.sleep_repo = SqlAlchemySleepRepository(sf)
         self.plan_repo = SqlAlchemyPlanRepository(sf)
         self.insight_repo = SqlAlchemyInsightRepository(sf)
         self.chat_repo = SqlAlchemyChatRepository(sf)
@@ -109,6 +113,7 @@ class DIContainer:
             [
                 LogWorkoutTool(self.user_repo, self.action_repo, self.calorie_estimator),
                 LogMealTool(self.action_repo),
+                LogSleepTool(self.action_repo),
                 QueryHealthContextTool(
                     self.user_repo,
                     self.vital_repo,
@@ -118,12 +123,14 @@ class DIContainer:
                     self.ring_calc,
                     self.nutrition_eval,
                     self.anomaly_detector,
+                    self.sleep_repo,
                 ),
                 UpdateDailyPlanTool(self.action_repo),
                 GetRecentWorkoutsTool(self.workout_repo),
                 GetRecentMealsTool(self.meal_repo),
                 GetVitalsTrendTool(self.vital_repo),
                 GetDailyPlansTool(self.plan_repo),
+                GetRecentSleepTool(self.sleep_repo),
             ]
         )
         self.plan_linker = PlanLogLinker(
@@ -141,6 +148,7 @@ class DIContainer:
             self.plan_repo,
             self.guardrail,
             self.plan_linker,
+            self.sleep_repo,
         )
         self.compactor = ConversationCompactor(self.chat_repo, self.llm_provider)
         self.health_agent = HealthAgent(
@@ -161,6 +169,7 @@ class DIContainer:
             self.memory_repo,
             self.wearable_registry,
             self.llm_provider,
+            self.sleep_repo,
         )
         self.auth_service = AuthService(
             self.user_repo, self.hasher, self.jwt_service, self.demo_seeder
@@ -181,6 +190,7 @@ class DIContainer:
             self.calorie_estimator,
             self.ai_insight_generator,
             self.plan_linker,
+            self.sleep_repo,
         )
         self.ingestion_service = DataIngestionService(
             self.vital_repo, self.wearable_registry, self.demo_seeder, self.workout_repo

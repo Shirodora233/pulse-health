@@ -9,11 +9,12 @@ import {
   Check,
   Footprints,
   Mic,
+  Moon,
   Sparkles,
   Utensils,
   X,
 } from "lucide-react";
-import { ActivityRingsSVG, MacroRingSVG } from "./Rings";
+import { ActivityRingsSVG, MacroRingSVG, SleepRingSVG } from "./Rings";
 import { RichMessageRenderer } from "./RichMessageRenderer";
 import { getDict } from "@/lib/i18n";
 import type {
@@ -22,14 +23,16 @@ import type {
   FoodDailyResponse,
   Locale,
   OverviewResponse,
+  SleepDailyResponse,
 } from "@/lib/types";
 
 interface ChatViewProps {
   messages: ChatMessageItem[];
   quickReplies: string[];
-  contextModule: "overview" | "fitness" | "food";
+  contextModule: "overview" | "fitness" | "food" | "sleep";
   overview: OverviewResponse | null;
   food: FoodDailyResponse | null;
+  sleep: SleepDailyResponse | null;
   locale: Locale;
   isStreaming: boolean;
   toolStatusText: string | null;
@@ -45,6 +48,7 @@ export function ChatView({
   contextModule,
   overview,
   food,
+  sleep,
   locale,
   isStreaming,
   toolStatusText,
@@ -142,11 +146,19 @@ export function ChatView({
                 type="button"
                 onClick={onBack}
                 className={`inline-flex items-center gap-1.5 text-sm font-semibold ${
-                  contextModule === "food" ? "text-[#34C759]" : "text-[#FF375F]"
+                  contextModule === "food"
+                    ? "text-[#34C759]"
+                    : contextModule === "sleep"
+                      ? "text-[#2D7FF9]"
+                      : "text-[#FF375F]"
                 }`}
               >
                 <ArrowLeft className="w-4 h-4" />
-                {contextModule === "food" ? t.food : t.fitness}
+                {contextModule === "food"
+                  ? t.food
+                  : contextModule === "sleep"
+                    ? t.sleep
+                    : t.fitness}
               </button>
               <span className="text-xs text-[var(--text-muted)]">{t.today}</span>
             </div>
@@ -221,6 +233,49 @@ export function ChatView({
                 <MacroRingSVG macros={food.totals} size={52} />
               </div>
             )}
+
+            {contextModule === "sleep" && sleep?.sleep && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="grid grid-cols-3 gap-3 flex-1">
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#2D7FF9]" />
+                      {locale === "en-US" ? "Score" : "评分"}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">{sleep.sleep.sleep_score}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#34C759]" />
+                      {locale === "en-US" ? "Duration" : "时长"}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {(sleep.sleep.duration_min / 60).toFixed(1)}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">h</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-[#5AC8FA]" />
+                      {locale === "en-US" ? "Deep" : "深睡"}
+                    </div>
+                    <div className="text-base font-bold tabular-nums">
+                      {sleep.sleep.deep_min}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)] ml-0.5">m</span>
+                    </div>
+                  </div>
+                </div>
+                <SleepRingSVG
+                  score={sleep.sleep.sleep_score}
+                  durationMin={sleep.sleep.duration_min}
+                  deepMin={sleep.sleep.deep_min}
+                  remMin={sleep.sleep.rem_min}
+                  lightMin={sleep.sleep.light_min}
+                  awakeMin={sleep.sleep.awake_min}
+                  size={52}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -273,6 +328,8 @@ export function ChatView({
                       <div className="flex items-center gap-2 min-w-0">
                         {card.action_type === "log_meal" ? (
                           <Utensils className="w-4 h-4 text-[#FF9500] shrink-0" />
+                        ) : card.action_type === "log_sleep" ? (
+                          <Moon className="w-4 h-4 text-[#2D7FF9] shrink-0" />
                         ) : card.action_type === "update_plan" ? (
                           <CalendarCheck className="w-4 h-4 text-[#34C759] shrink-0" />
                         ) : (
@@ -282,7 +339,11 @@ export function ChatView({
                           {String(card.payload.title ?? card.summary ?? "Action")}
                         </span>
                       </div>
-                      {card.action_type === "update_plan" ? (
+                      {card.action_type === "log_sleep" ? (
+                        <span className="text-xs font-bold text-[#2D7FF9] tabular-nums shrink-0">
+                          {(Number(card.payload.duration_min ?? 0) / 60).toFixed(1)} h
+                        </span>
+                      ) : card.action_type === "update_plan" ? (
                         <span className="text-xs font-bold text-[#34C759] tabular-nums shrink-0">
                           {card.payload.operation === "delete"
                             ? locale === "en-US"

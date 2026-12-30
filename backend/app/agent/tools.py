@@ -13,6 +13,7 @@ from app.domain.repositories import (
     BaseMealRepository,
     BasePendingActionRepository,
     BasePlanRepository,
+    BaseSleepRepository,
     BaseUserRepository,
     BaseVitalRepository,
     BaseWorkoutRepository,
@@ -178,6 +179,130 @@ class LogMealTool(BaseTool):
         )
 
 
+class LogSleepTool(BaseTool):
+    """Queues a nightly sleep record as a PendingAction (HITL)."""
+
+    name: str = "log_sleep"
+    description: str = "Queue a sleep record (bedtime, wake time, duration, optional stages) for user confirmation."
+    requires_confirmation: bool = True
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Queue a user's sleep record for confirmation before saving.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "sleep_date": {"type": "string", "description": "ISO date YYYY-MM-DD (defaults to today)"},
+                        "bedtime": {"type": "string", "description": "HH:MM bedtime (e.g. 23:30)"},
+                        "wake_time": {"type": "string", "description": "HH:MM wake time (e.g. 07:15)"},
+                        "duration_min": {"type": "integer", "description": "Total sleep duration in minutes"},
+                        "deep_min": {"type": "integer", "description": "Optional deep sleep minutes"},
+                        "rem_min": {"type": "integer", "description": "Optional REM sleep minutes"},
+                        "awake_min": {"type": "integer", "description": "Optional awake minutes"},
+                        "notes": {"type": "string", "description": "Optional sleep quality notes"},
+                    },
+                    "required": ["duration_min"],
+                },
+            },
+        }
+
+    def __init__(self, action_repo: BasePendingActionRepository) -> None:
+        self._action_repo = action_repo
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        dur = max(int(args.get("duration_min", 450)), 30)
+        bedtime = str(args.get("bedtime") or "23:15")
+        wake_time = str(args.get("wake_time") or "07:00")
+        hrs = dur // 60
+        mins = dur % 60
+        payload = {
+            "title": f"{bedtime} – {wake_time} ({hrs}h {mins}m)",
+            "sleep_date": str(args.get("sleep_date") or date.today().isoformat()),
+            "bedtime": bedtime,
+            "wake_time": wake_time,
+            "duration_min": dur,
+            "deep_min": args.get("deep_min"),
+            "rem_min": args.get("rem_min"),
+            "awake_min": args.get("awake_min"),
+            "notes": str(args.get("notes") or ""),
+        }
+        action = PendingAction.create(
+            user_id=user_id,
+            session_id=session_id,
+            action_type=ActionType.LOG_SLEEP,
+            payload=payload,
+        )
+        await self._action_repo.create(action)
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Sleep · {hrs}h {mins}m ({bedtime}–{wake_time})",
+            data=payload,
+            pending_action_id=str(action.id),
+            requires_confirmation=True,
+        )
+
+
+class GetRecentSleepTool(BaseTool):
+    """Read-only tool allowing the Agent to query nightly sleep logs and stage trends."""
+
+    name: str = "get_recent_sleep"
+    description: str = "Fetch nightly sleep logs (score, duration, deep/REM/light/awake) over the past N days."
+    requires_confirmation: bool = False
+
+    def __init__(self, sleep_repo: BaseSleepRepository) -> None:
+        self._sleep_repo = sleep_repo
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Query the user's nightly sleep records and stages over the last N days.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of nights to look back (1 to 30, default 7)",
+                        }
+                    },
+                },
+            },
+        }
+
+    async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
+        days = max(1, min(int(args.get("days", 7)), 30))
+        end = date.today()
+        start = end - timedelta(days=days - 1)
+        logs = await self._sleep_repo.list_by_range(user_id, start, end)
+        items = [
+            {
+                "date": s.sleep_date.isoformat(),
+                "bedtime": s.bedtime,
+                "wake_time": s.wake_time,
+                "duration_min": s.duration_min,
+                "sleep_score": s.sleep_score,
+                "deep_min": s.deep_min,
+                "rem_min": s.rem_min,
+                "light_min": s.light_min,
+                "awake_min": s.awake_min,
+                "efficiency_pct": s.efficiency_pct(),
+                "notes": s.notes,
+            }
+            for s in logs
+        ]
+        return ToolResult(
+            tool_name=self.name,
+            success=True,
+            summary=f"Found {len(items)} sleep records in the last {days} days.",
+            data={"days": days, "count": len(items), "sleep_logs": items},
+        )
+
+
 class QueryHealthContextTool(BaseTool):
     """Read-only tool retrieving live rings, heart/HRV, meals, and plans."""
 
@@ -195,6 +320,7 @@ class QueryHealthContextTool(BaseTool):
         ring_calc: RingProgressCalculator,
         nutrition_eval: NutritionBalanceEvaluator,
         anomaly_detector: AnomalyDetector,
+        sleep_repo: BaseSleepRepository | None = None,
     ) -> None:
         self._user_repo = user_repo
         self._vital_repo = vital_repo
@@ -204,6 +330,7 @@ class QueryHealthContextTool(BaseTool):
         self._ring_calc = ring_calc
         self._nutrition_eval = nutrition_eval
         self._anomaly_detector = anomaly_detector
+        self._sleep_repo = sleep_repo
 
     async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult:
         target = date.today()
@@ -215,6 +342,8 @@ class QueryHealthContextTool(BaseTool):
         meals = await self._meal_repo.list_by_date(user_id, target)
         fitness_plans = await self._plan_repo.list_by_date_and_module(user_id, target, ModuleType.FITNESS)
         food_plans = await self._plan_repo.list_by_date_and_module(user_id, target, ModuleType.FOOD)
+        sleep_plans = await self._plan_repo.list_by_date_and_module(user_id, target, ModuleType.SLEEP)
+        today_sleep = await self._sleep_repo.get_by_date(user_id, target) if self._sleep_repo else None
 
         rings, steps = self._ring_calc.calculate(workouts, day_vitals, goals)
         macros = self._nutrition_eval.aggregate(meals)
@@ -240,6 +369,21 @@ class QueryHealthContextTool(BaseTool):
             "calorie_goal": goals.calorie_goal_kcal,
             "heart": heart.to_dict(),
             "today_heart_samples": today_heart_samples,
+            "today_sleep": (
+                {
+                    "bedtime": today_sleep.bedtime,
+                    "wake_time": today_sleep.wake_time,
+                    "duration_min": today_sleep.duration_min,
+                    "sleep_score": today_sleep.sleep_score,
+                    "deep_min": today_sleep.deep_min,
+                    "rem_min": today_sleep.rem_min,
+                    "light_min": today_sleep.light_min,
+                    "awake_min": today_sleep.awake_min,
+                    "efficiency_pct": today_sleep.efficiency_pct(),
+                }
+                if today_sleep
+                else None
+            ),
             "workout_count": len(workouts),
             "meal_count": len(meals),
             "fitness_plans_done": sum(1 for p in fitness_plans if p.is_completed),
@@ -268,6 +412,17 @@ class QueryHealthContextTool(BaseTool):
                         "is_completed": p.is_completed,
                     }
                     for p in food_plans
+                ],
+                "sleep": [
+                    {
+                        "id": str(p.id),
+                        "title": p.title,
+                        "subtitle": p.subtitle,
+                        "target_value": p.target_value,
+                        "unit": p.unit,
+                        "is_completed": p.is_completed,
+                    }
+                    for p in sleep_plans
                 ],
             },
         }
@@ -304,7 +459,7 @@ class UpdateDailyPlanTool(BaseTool):
                             "enum": ["add", "replace", "toggle", "delete"],
                             "description": "Type of plan change (default: add)",
                         },
-                        "module": {"type": "string", "enum": ["fitness", "food"]},
+                        "module": {"type": "string", "enum": ["fitness", "food", "sleep"]},
                         "plan_date": {
                             "type": "string",
                             "description": "ISO date YYYY-MM-DD (defaults to today)",

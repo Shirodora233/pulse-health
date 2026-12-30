@@ -33,6 +33,7 @@ from app.presentation.schemas import (
     CreateMealRequest,
     CreateMemoryRequest,
     CreatePlanRequest,
+    CreateSleepRequest,
     CreateWorkoutRequest,
     DemoAuthRequest,
     ImportDataRequest,
@@ -43,6 +44,7 @@ from app.presentation.schemas import (
     SimulateDataRequest,
     UpdateMealRequest,
     UpdatePlanRequest,
+    UpdateSleepRequest,
     UpdateWorkoutRequest,
 )
 
@@ -338,6 +340,37 @@ class HealthController:
             ok = await self._dashboard.delete_meal(user.id, meal_id)
             if not ok:
                 raise HTTPException(status_code=404, detail="Meal not found")
+            return {"deleted": True}
+
+        @router.get("/sleep/daily")
+        async def _sleep_daily(
+            date_param: str | None = Query(default=None, alias="date"),
+            accept_language: str | None = Header(default=None),
+            user: User = Depends(auth_dep),
+        ) -> dict[str, Any]:
+            locale = accept_language or user.locale
+            return await self._dashboard.get_sleep_daily(user.id, self._parse_date(date_param), locale)
+
+        @router.post("/sleep/logs")
+        async def _create_sleep(body: CreateSleepRequest, user: User = Depends(auth_dep)) -> dict[str, Any]:
+            return await self._dashboard.create_sleep_log(user.id, body.model_dump())
+
+        @router.patch("/sleep/logs/{sleep_id}")
+        async def _update_sleep(
+            sleep_id: UUID, body: UpdateSleepRequest, user: User = Depends(auth_dep)
+        ) -> dict[str, Any]:
+            item = await self._dashboard.update_sleep_log(
+                user.id, sleep_id, body.model_dump(exclude_none=True)
+            )
+            if not item:
+                raise HTTPException(status_code=404, detail="Sleep log not found")
+            return item
+
+        @router.delete("/sleep/logs/{sleep_id}")
+        async def _delete_sleep(sleep_id: UUID, user: User = Depends(auth_dep)) -> dict[str, bool]:
+            ok = await self._dashboard.delete_sleep_log(user.id, sleep_id)
+            if not ok:
+                raise HTTPException(status_code=404, detail="Sleep log not found")
             return {"deleted": True}
 
         @router.post("/plans")

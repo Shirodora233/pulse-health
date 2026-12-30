@@ -180,6 +180,82 @@ class MealLog:
 
 
 @dataclass
+class SleepLog:
+    """Logged nightly sleep record with stage breakdown."""
+
+    id: UUID
+    user_id: UUID
+    sleep_date: date
+    bedtime: str
+    wake_time: str
+    duration_min: int
+    deep_min: int
+    rem_min: int
+    light_min: int
+    awake_min: int
+    sleep_score: int
+    avg_hr_bpm: int | None = None
+    avg_hrv_ms: int | None = None
+    notes: str = ""
+    source: str = "manual"
+    logged_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def efficiency_pct(self) -> int:
+        if self.duration_min <= 0:
+            return 0
+        asleep = max(self.duration_min - self.awake_min, 0)
+        return min(100, int(round((asleep / self.duration_min) * 100)))
+
+    @classmethod
+    def create(
+        cls,
+        user_id: UUID,
+        sleep_date: date,
+        bedtime: str,
+        wake_time: str,
+        duration_min: int,
+        deep_min: int | None = None,
+        rem_min: int | None = None,
+        light_min: int | None = None,
+        awake_min: int | None = None,
+        sleep_score: int | None = None,
+        avg_hr_bpm: int | None = None,
+        avg_hrv_ms: int | None = None,
+        notes: str = "",
+        source: str = "manual",
+    ) -> SleepLog:
+        dur = max(int(duration_min), 30)
+        d_min = int(deep_min) if deep_min is not None else int(round(dur * 0.20))
+        r_min = int(rem_min) if rem_min is not None else int(round(dur * 0.22))
+        a_min = int(awake_min) if awake_min is not None else int(round(dur * 0.06))
+        l_min = int(light_min) if light_min is not None else max(dur - d_min - r_min - a_min, 0)
+        if sleep_score is None:
+            dur_pts = min(dur / 480.0, 1.0) * 55.0
+            deep_pts = min((d_min / max(dur, 1)) / 0.20, 1.0) * 25.0
+            eff_pts = max(0.0, 1.0 - (a_min / max(dur, 1)) * 2.5) * 20.0
+            calc_score = max(35, min(99, int(round(dur_pts + deep_pts + eff_pts))))
+        else:
+            calc_score = max(1, min(100, int(sleep_score)))
+        return cls(
+            id=uuid4(),
+            user_id=user_id,
+            sleep_date=sleep_date,
+            bedtime=bedtime,
+            wake_time=wake_time,
+            duration_min=dur,
+            deep_min=d_min,
+            rem_min=r_min,
+            light_min=l_min,
+            awake_min=a_min,
+            sleep_score=calc_score,
+            avg_hr_bpm=avg_hr_bpm,
+            avg_hrv_ms=avg_hrv_ms,
+            notes=notes.strip(),
+            source=source,
+        )
+
+
+@dataclass
 class DailyPlanItem:
     """Single item in Today's Plan for Fitness or Food."""
 

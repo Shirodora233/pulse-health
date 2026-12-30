@@ -116,6 +116,30 @@ class MealLogModel(ORMBase):
     logged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class SleepLogModel(ORMBase):
+    __tablename__ = "sleep_logs"
+    __table_args__ = (Index("ix_sleep_user_date", "user_id", "sleep_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    sleep_date: Mapped[date] = mapped_column(Date, nullable=False)
+    bedtime: Mapped[str] = mapped_column(String(16), default="23:15", nullable=False)
+    wake_time: Mapped[str] = mapped_column(String(16), default="07:00", nullable=False)
+    duration_min: Mapped[int] = mapped_column(Integer, nullable=False)
+    deep_min: Mapped[int] = mapped_column(Integer, nullable=False)
+    rem_min: Mapped[int] = mapped_column(Integer, nullable=False)
+    light_min: Mapped[int] = mapped_column(Integer, nullable=False)
+    awake_min: Mapped[int] = mapped_column(Integer, nullable=False)
+    sleep_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    avg_hr_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    avg_hrv_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source: Mapped[str] = mapped_column(String(64), default="manual", nullable=False)
+    logged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class DailyPlanModel(ORMBase):
     __tablename__ = "daily_plans"
     __table_args__ = (Index("ix_plan_user_date_mod", "user_id", "plan_date", "module"),)

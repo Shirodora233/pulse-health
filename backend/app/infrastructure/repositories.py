@@ -16,6 +16,7 @@ from app.domain.entities import (
     MealLog,
     MemoryEntry,
     PendingAction,
+    SleepLog,
     User,
     VitalRecord,
     WorkoutLog,
@@ -36,6 +37,7 @@ from app.domain.repositories import (
     BaseMemoryRepository,
     BasePendingActionRepository,
     BasePlanRepository,
+    BaseSleepRepository,
     BaseUserRepository,
     BaseVitalRepository,
     BaseWorkoutRepository,
@@ -50,6 +52,7 @@ from app.infrastructure.database import (
     MealLogModel,
     MemoryEntryModel,
     PendingActionModel,
+    SleepLogModel,
     UserModel,
     VitalRecordModel,
     WorkoutLogModel,
@@ -434,6 +437,136 @@ class SqlAlchemyMealRepository(SqlAlchemyRepositoryBase, BaseMealRepository):
             ),
             image_url=row.image_url,
             items=list(row.items_json or []),
+            logged_at=row.logged_at,
+        )
+
+
+class SqlAlchemySleepRepository(SqlAlchemyRepositoryBase, BaseSleepRepository):
+    async def create(self, log: SleepLog) -> SleepLog:
+        async with self._session_factory() as session:
+            # Keep one primary sleep log per date (replace if exists)
+            await session.execute(
+                delete(SleepLogModel).where(
+                    and_(
+                        SleepLogModel.user_id == str(log.user_id),
+                        SleepLogModel.sleep_date == log.sleep_date,
+                    )
+                )
+            )
+            session.add(
+                SleepLogModel(
+                    id=str(log.id),
+                    user_id=str(log.user_id),
+                    sleep_date=log.sleep_date,
+                    bedtime=log.bedtime,
+                    wake_time=log.wake_time,
+                    duration_min=log.duration_min,
+                    deep_min=log.deep_min,
+                    rem_min=log.rem_min,
+                    light_min=log.light_min,
+                    awake_min=log.awake_min,
+                    sleep_score=log.sleep_score,
+                    avg_hr_bpm=log.avg_hr_bpm,
+                    avg_hrv_ms=log.avg_hrv_ms,
+                    notes=log.notes,
+                    source=log.source,
+                    logged_at=log.logged_at,
+                )
+            )
+            await session.commit()
+            return log
+
+    async def get_by_id(self, user_id: UUID, sleep_id: UUID) -> SleepLog | None:
+        async with self._session_factory() as session:
+            row = await session.get(SleepLogModel, str(sleep_id))
+            if not row or row.user_id != str(user_id):
+                return None
+            return self._to_entity(row)
+
+    async def get_by_date(self, user_id: UUID, sleep_date: date) -> SleepLog | None:
+        async with self._session_factory() as session:
+            stmt = (
+                select(SleepLogModel)
+                .where(
+                    and_(
+                        SleepLogModel.user_id == str(user_id),
+                        SleepLogModel.sleep_date == sleep_date,
+                    )
+                )
+                .order_by(desc(SleepLogModel.logged_at))
+                .limit(1)
+            )
+            row = (await session.execute(stmt)).scalar_one_or_none()
+            return self._to_entity(row) if row else None
+
+    async def list_by_range(
+        self, user_id: UUID, start_date: date, end_date: date
+    ) -> list[SleepLog]:
+        async with self._session_factory() as session:
+            stmt = (
+                select(SleepLogModel)
+                .where(
+                    and_(
+                        SleepLogModel.user_id == str(user_id),
+                        SleepLogModel.sleep_date >= start_date,
+                        SleepLogModel.sleep_date <= end_date,
+                    )
+                )
+                .order_by(SleepLogModel.sleep_date.asc())
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+            return [self._to_entity(r) for r in rows]
+
+    async def update(self, log: SleepLog) -> SleepLog:
+        async with self._session_factory() as session:
+            row = await session.get(SleepLogModel, str(log.id))
+            if row and row.user_id == str(log.user_id):
+                row.bedtime = log.bedtime
+                row.wake_time = log.wake_time
+                row.duration_min = log.duration_min
+                row.deep_min = log.deep_min
+                row.rem_min = log.rem_min
+                row.light_min = log.light_min
+                row.awake_min = log.awake_min
+                row.sleep_score = log.sleep_score
+                row.avg_hr_bpm = log.avg_hr_bpm
+                row.avg_hrv_ms = log.avg_hrv_ms
+                row.notes = log.notes
+                await session.commit()
+            return log
+
+    async def delete(self, user_id: UUID, sleep_id: UUID) -> bool:
+        async with self._session_factory() as session:
+            row = await session.get(SleepLogModel, str(sleep_id))
+            if not row or row.user_id != str(user_id):
+                return False
+            await session.delete(row)
+            await session.commit()
+            return True
+
+    async def delete_by_user(self, user_id: UUID) -> None:
+        async with self._session_factory() as session:
+            await session.execute(delete(SleepLogModel).where(SleepLogModel.user_id == str(user_id)))
+            await session.commit()
+
+    @staticmethod
+    def _to_entity(row: SleepLogModel) -> SleepLog:
+        return SleepLog(
+            id=UUID(row.id),
+            user_id=UUID(row.user_id),
+            sleep_date=row.sleep_date,
+            bedtime=row.bedtime,
+            wake_time=row.wake_time,
+            duration_min=row.duration_min,
+            deep_min=row.deep_min,
+            rem_min=row.rem_min,
+            light_min=row.light_min,
+            awake_min=row.awake_min,
+            sleep_score=row.sleep_score,
+            avg_hr_bpm=row.avg_hr_bpm,
+            avg_hrv_ms=row.avg_hrv_ms,
+            notes=row.notes or "",
+            source=row.source,
             logged_at=row.logged_at,
         )
 

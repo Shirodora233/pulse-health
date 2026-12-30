@@ -7,6 +7,7 @@ import type {
   Locale,
   MemoryItem,
   OverviewResponse,
+  SleepDailyResponse,
   UserProfileResponse,
 } from "./types";
 
@@ -89,7 +90,7 @@ export class PulseApiClient {
   }
 
   async generateInsight(
-    module: "overview" | "fitness" | "food",
+    module: "overview" | "fitness" | "food" | "sleep",
     dateStr: string
   ): Promise<{
     module: string;
@@ -111,6 +112,50 @@ export class PulseApiClient {
 
   async getFoodDaily(dateStr: string): Promise<FoodDailyResponse> {
     return this.request(`/food/daily?date=${encodeURIComponent(dateStr)}`);
+  }
+
+  async getSleepDaily(dateStr: string): Promise<SleepDailyResponse> {
+    return this.request(`/sleep/daily?date=${encodeURIComponent(dateStr)}`);
+  }
+
+  async createSleepLog(payload: {
+    sleep_date: string;
+    bedtime: string;
+    wake_time: string;
+    duration_min: number;
+    deep_min?: number;
+    rem_min?: number;
+    awake_min?: number;
+    notes?: string;
+  }) {
+    return this.request("/sleep/logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async updateSleepLog(
+    sleepId: string,
+    payload: {
+      bedtime?: string;
+      wake_time?: string;
+      duration_min?: number;
+      deep_min?: number;
+      rem_min?: number;
+      awake_min?: number;
+      notes?: string;
+    }
+  ) {
+    return this.request(`/sleep/logs/${sleepId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteSleepLog(sleepId: string) {
+    return this.request(`/sleep/logs/${sleepId}`, { method: "DELETE" });
   }
 
   async createWorkout(payload: {
@@ -186,7 +231,7 @@ export class PulseApiClient {
   }
 
   async createPlan(payload: {
-    module: "fitness" | "food";
+    module: "fitness" | "food" | "sleep";
     plan_date: string;
     title: string;
     subtitle: string;

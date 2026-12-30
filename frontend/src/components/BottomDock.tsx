@@ -45,7 +45,11 @@ export function BottomDock({
       ? t.askFitness
       : activeTab === "food"
         ? t.askFood
-        : t.askOverview;
+        : activeTab === "sleep"
+          ? locale === "en-US"
+            ? "Log sleep or ask about recovery..."
+            : "记录睡眠或询问恢复建议..."
+          : t.askOverview;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -215,11 +219,15 @@ export function BottomDock({
             </div>
           </button>
 
-          {/* Read-only Phase 2 Preview Pills */}
+          {/* Live Sleep Tab Pill */}
           <button
             type="button"
-            onClick={() => onReadonlyToast(t.readonlyPreview)}
-            className="shrink-0 h-14 px-3 rounded-[16px] bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center gap-2 opacity-85"
+            onClick={() => onSelectTab("sleep")}
+            className={`shrink-0 h-14 px-3 rounded-[16px] bg-[var(--bg-card)] border flex items-center gap-2 transition-all ${
+              activeTab === "sleep"
+                ? "border-[#0068DA] ring-1 ring-[#0068DA]"
+                : "border-[var(--border-subtle)]"
+            }`}
           >
             <div className="w-8 h-8 rounded-full border-2 border-[#2D7FF9] flex items-center justify-center text-[11px] font-bold tabular-nums">
               {overview?.dock_preview.sleep.score ?? 74}

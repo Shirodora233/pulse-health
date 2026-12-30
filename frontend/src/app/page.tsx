@@ -13,6 +13,7 @@ import type {
   MemoryItem,
   OverviewResponse,
   ProactiveSuggestion,
+  SleepDailyResponse,
   TabView,
   ThemeMode,
   UserProfileResponse,
@@ -20,6 +21,7 @@ import type {
 import { OverviewView } from "@/components/OverviewView";
 import { FitnessView } from "@/components/FitnessView";
 import { FoodView } from "@/components/FoodView";
+import { SleepView } from "@/components/SleepView";
 import { ChatView } from "@/components/ChatView";
 import { ProfileView } from "@/components/ProfileView";
 import { BottomDock } from "@/components/BottomDock";
@@ -35,11 +37,12 @@ export default function PulseHealthApp() {
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [fitness, setFitness] = useState<FitnessDailyResponse | null>(null);
   const [food, setFood] = useState<FoodDailyResponse | null>(null);
+  const [sleep, setSleep] = useState<SleepDailyResponse | null>(null);
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
 
   const [chatSessionId, setChatSessionId] = useState<string | null>(null);
-  const [chatContext, setChatContext] = useState<"overview" | "fitness" | "food">("overview");
+  const [chatContext, setChatContext] = useState<"overview" | "fitness" | "food" | "sleep">("overview");
   const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
   const [quickReplies, setQuickReplies] = useState<string[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -103,16 +106,18 @@ export default function PulseHealthApp() {
     try {
       apiClient.setToken(token);
       apiClient.setLocale(locale);
-      const [ov, fit, fd, prof, mems] = await Promise.all([
+      const [ov, fit, fd, slp, prof, mems] = await Promise.all([
         apiClient.getOverview(selectedDate),
         apiClient.getFitnessDaily(selectedDate),
         apiClient.getFoodDaily(selectedDate),
+        apiClient.getSleepDaily(selectedDate),
         apiClient.getProfile(),
         apiClient.listMemories(),
       ]);
       setOverview(ov);
       setFitness(fit);
       setFood(fd);
+      setSleep(slp);
       setProfile(prof);
       setMemories(mems);
       setUser({
@@ -208,6 +213,25 @@ export default function PulseHealthApp() {
           })
           .catch(() => {});
       }
+      if (slp.summary.needs_ai_refresh) {
+        apiClient
+          .generateInsight("sleep", selectedDate)
+          .then((fresh) => {
+            setSleep((prev) =>
+              prev && prev.date === fresh.date
+                ? {
+                    ...prev,
+                    summary: {
+                      title: fresh.headline,
+                      body: fresh.body,
+                      needs_ai_refresh: false,
+                    },
+                  }
+                : prev
+            );
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load data";
       if (msg.toLowerCase().includes("token") || msg.includes("401")) {
@@ -262,11 +286,17 @@ export default function PulseHealthApp() {
   async function sendChatMessage(
     text: string,
     imageFile?: File | null,
-    explicitContext?: "overview" | "fitness" | "food"
+    explicitContext?: "overview" | "fitness" | "food" | "sleep"
   ) {
-    const mod: "overview" | "fitness" | "food" =
+    const mod: "overview" | "fitness" | "food" | "sleep" =
       explicitContext ??
-      (activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : chatContext);
+      (activeTab === "fitness"
+        ? "fitness"
+        : activeTab === "food"
+          ? "food"
+          : activeTab === "sleep"
+            ? "sleep"
+            : chatContext);
     setChatContext(mod);
     setActiveTab("chat");
 
@@ -364,8 +394,14 @@ export default function PulseHealthApp() {
 
   const openChatWithTransition = useCallback(() => {
     if (activeTab === "chat" || isOpeningChat) return;
-    const mod: "overview" | "fitness" | "food" =
-      activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : "overview";
+    const mod: "overview" | "fitness" | "food" | "sleep" =
+      activeTab === "fitness"
+        ? "fitness"
+        : activeTab === "food"
+          ? "food"
+          : activeTab === "sleep"
+            ? "sleep"
+            : "overview";
     setChatContext(mod);
     setIsOpeningChat(true);
     setTimeout(() => {
@@ -569,6 +605,35 @@ export default function PulseHealthApp() {
             }}
           />
         )}
+
+        {activeTab === "sleep" && sleep && (
+          <SleepView
+            data={sleep}
+            selectedDate={selectedDate}
+            locale={locale}
+            onSelectDate={setSelectedDate}
+            onSaveSleep={async (payload) => {
+              await apiClient.createSleepLog(payload);
+              await refreshAllData();
+            }}
+            onTogglePlan={async (id) => {
+              await apiClient.togglePlan(id);
+              await refreshAllData();
+            }}
+            onAddPlan={async (payload) => {
+              await apiClient.createPlan(payload);
+              await refreshAllData();
+            }}
+            onUpdatePlan={async (id, payload) => {
+              await apiClient.updatePlan(id, payload);
+              await refreshAllData();
+            }}
+            onDeletePlan={async (id) => {
+              await apiClient.deletePlan(id);
+              await refreshAllData();
+            }}
+          />
+        )}
       </div>
 
       {activeTab === "chat" && (
@@ -578,6 +643,7 @@ export default function PulseHealthApp() {
           contextModule={chatContext}
           overview={overview}
           food={food}
+          sleep={sleep}
           locale={locale}
           isStreaming={isStreaming}
           toolStatusText={toolStatusText}
