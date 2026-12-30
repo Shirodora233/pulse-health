@@ -10,6 +10,7 @@ from app.agent.tools import (
     UpdateDailyPlanTool,
 )
 from app.application.services import (
+    AIInsightGenerator,
     AuthService,
     DataIngestionService,
     DemoSeedService,
@@ -143,6 +144,9 @@ class DIContainer:
             self.user_repo, self.hasher, self.jwt_service, self.demo_seeder
         )
         self.profile_service = ProfileService(self.user_repo)
+        self.ai_insight_generator = AIInsightGenerator(
+            self.llm_provider, self.insight_repo, self.memory_repo
+        )
         self.dashboard_service = HealthDashboardService(
             self.user_repo,
             self.vital_repo,
@@ -153,6 +157,7 @@ class DIContainer:
             self.nutrition_eval,
             self.anomaly_detector,
             self.calorie_estimator,
+            self.ai_insight_generator,
         )
         self.ingestion_service = DataIngestionService(
             self.vital_repo, self.wearable_registry, self.demo_seeder

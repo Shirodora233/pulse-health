@@ -15,6 +15,24 @@ from app.core.config import AppConfig
 from app.domain.repositories import BaseLLMProvider
 
 
+class JsonResponseParser:
+    """Safely extracts JSON objects from raw or markdown-fenced LLM outputs."""
+
+    @staticmethod
+    def parse(raw: str) -> dict[str, Any]:
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError:
+            match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+            if match:
+                return json.loads(match.group(0))
+            raise
+
+
 class DeterministicEmbedder:
     """Produces lightweight deterministic normalized vectors when external embeddings are unavailable."""
 
@@ -40,12 +58,20 @@ class MockLLMProvider(BaseLLMProvider):
     def __init__(self) -> None:
         self._embedder = DeterministicEmbedder()
 
+    @property
+    def is_live(self) -> bool:
+        return False
+
     async def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
         return {"ok": True, "echo": user_prompt[:120]}
 
+    async def chat_with_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return {"content": "", "tool_calls": []}
+
     async def stream_text(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
         reply = messages[-1].get("content", "") if messages else ""
-        # Stream in natural chunks
         chunk_size = 12
         for idx in range(0, len(reply), chunk_size):
             yield reply[idx : idx + chunk_size]
@@ -90,7 +116,7 @@ class MockLLMProvider(BaseLLMProvider):
 
 
 class OpenAICompatibleProvider(BaseLLMProvider):
-    """Adapter for OpenAI / DeepSeek / Qwen / Ollama OpenAI-compatible HTTP APIs."""
+    """Adapter for OpenAI / DeepSeek Flash / Qwen / Ollama OpenAI-compatible HTTP APIs."""
 
     def __init__(
         self,
@@ -99,12 +125,14 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         chat_model: str,
         vision_model: str,
         embedding_model: str,
+        disable_thinking: bool = True,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._chat_model = chat_model
-        self._vision_model = vision_model
+        self._vision_model = vision_model or chat_model
         self._embedding_model = embedding_model
+        self._disable_thinking = disable_thinking
         self._fallback_embedder = DeterministicEmbedder()
 
     def _headers(self) -> dict[str, str]:
@@ -113,16 +141,25 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             "Content-Type": "application/json",
         }
 
+    def _apply_thinking_flag(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self._disable_thinking:
+            payload["thinking"] = {"type": "disabled"}
+        return payload
+
     async def complete_json(self, system_prompt: str, user_prompt: str) -> dict[str, Any]:
-        payload = {
-            "model": self._chat_model,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0.2,
-        }
+        payload = self._apply_thinking_flag(
+            {
+                "model": self._chat_model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"{system_prompt}\nRespond ONLY with a valid raw JSON object.",
+                    },
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.25,
+            }
+        )
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 f"{self._base_url}/chat/completions",
@@ -130,16 +167,43 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 json=payload,
             )
             resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(content)
+            content = resp.json()["choices"][0]["message"].get("content") or "{}"
+            return JsonResponseParser.parse(content)
+
+    async def chat_with_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        payload = self._apply_thinking_flag(
+            {
+                "model": self._chat_model,
+                "messages": messages,
+                "tools": tools,
+                "tool_choice": "auto",
+                "temperature": 0.4,
+            }
+        )
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.post(
+                f"{self._base_url}/chat/completions",
+                headers=self._headers(),
+                json=payload,
+            )
+            resp.raise_for_status()
+            msg = resp.json()["choices"][0]["message"]
+            return {
+                "content": msg.get("content") or "",
+                "tool_calls": msg.get("tool_calls") or [],
+            }
 
     async def stream_text(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
-        payload = {
-            "model": self._chat_model,
-            "messages": messages,
-            "stream": True,
-            "temperature": 0.5,
-        }
+        payload = self._apply_thinking_flag(
+            {
+                "model": self._chat_model,
+                "messages": messages,
+                "stream": True,
+                "temperature": 0.5,
+            }
+        )
         async with httpx.AsyncClient(timeout=60.0) as client:
             async with client.stream(
                 "POST",
@@ -166,29 +230,31 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         self, prompt: str, image_bytes: bytes, mime_type: str
     ) -> dict[str, Any]:
         b64 = base64.b64encode(image_bytes).decode("ascii")
-        payload = {
-            "model": self._vision_model,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a nutrition estimation engine. Return strict JSON with keys: "
-                        "title (string), meal_type (breakfast|lunch|dinner|snack), "
-                        "calories_kcal (number), protein_g (number), fat_g (number), "
-                        "carbs_g (number), fiber_g (number), items (list of {name, portion, kcal})."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt or "Estimate this meal's nutrition."},
-                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
-                    ],
-                },
-            ],
-            "temperature": 0.2,
-        }
+        payload = self._apply_thinking_flag(
+            {
+                "model": self._vision_model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a nutrition estimation engine. Analyze the food photo and return ONLY a valid raw JSON object "
+                            "with keys: title (string, match user language or Chinese by default), "
+                            "meal_type (breakfast|lunch|dinner|snack), calories_kcal (number), "
+                            "protein_g (number), fat_g (number), carbs_g (number), fiber_g (number), "
+                            "items (list of {name, portion, kcal})."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt or "请识别这张餐食照片并估算热量与四大营养素。"},
+                            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                        ],
+                    },
+                ],
+                "temperature": 0.2,
+            }
+        )
         async with httpx.AsyncClient(timeout=45.0) as client:
             resp = await client.post(
                 f"{self._base_url}/chat/completions",
@@ -196,10 +262,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                 json=payload,
             )
             resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(content)
+            content = resp.json()["choices"][0]["message"].get("content") or "{}"
+            return JsonResponseParser.parse(content)
 
     async def embed_text(self, text: str) -> list[float]:
+        if not self._embedding_model:
+            return self._fallback_embedder.embed(text)
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(
@@ -234,7 +302,15 @@ class GeminiProvider(BaseLLMProvider):
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
             text_out = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text_out)
+            return JsonResponseParser.parse(text_out)
+
+    async def chat_with_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        text_parts: list[str] = []
+        async for delta in self.stream_text(messages):
+            text_parts.append(delta)
+        return {"content": "".join(text_parts), "tool_calls": []}
 
     async def stream_text(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
         url = f"{self.API_ROOT}/{self._model}:generateContent?key={self._api_key}"
@@ -285,7 +361,7 @@ class GeminiProvider(BaseLLMProvider):
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
             text_out = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text_out)
+            return JsonResponseParser.parse(text_out)
 
     async def embed_text(self, text: str) -> list[float]:
         return self._fallback_embedder.embed(text)
@@ -303,6 +379,7 @@ class LLMProviderFactory:
                 chat_model=config.llm_chat_model,
                 vision_model=config.llm_vision_model,
                 embedding_model=config.llm_embedding_model,
+                disable_thinking=config.llm_disable_thinking,
             )
         if config.llm_provider == "gemini" and config.gemini_api_key:
             return GeminiProvider(

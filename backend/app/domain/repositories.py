@@ -168,9 +168,18 @@ class BaseMemoryRepository(ABC):
 class BaseLLMProvider(ABC):
     """Strategy interface for pluggable LLM & multimodal providers."""
 
+    @property
+    def is_live(self) -> bool:
+        return True
+
     @abstractmethod
     async def complete_json(
         self, system_prompt: str, user_prompt: str
+    ) -> dict[str, Any]: ...
+
+    @abstractmethod
+    async def chat_with_tools(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> dict[str, Any]: ...
 
     @abstractmethod

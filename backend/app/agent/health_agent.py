@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import AsyncIterator
 from datetime import date
@@ -289,7 +290,115 @@ class HealthAgent:
             yield AgentEvent("done", {})
             return
 
-        # 4. Intent detection for HITL Write Tools (Workout / Meal / Plan)
+        # 4. Live LLM Native Function Calling Path (deepseek-flash / OpenAI-compatible)
+        if self._llm.is_live:
+            mem_text = "; ".join(m.content for m in memories) if memories else ("None yet" if en else "暂无")
+            system_prompt = (
+                "You are Pulse Health AI, an empathetic, concise personal health companion. "
+                "Never diagnose medical conditions. Always reply in the same language as the user. "
+                "Use exact numbers from the live user context below. "
+                "When the user wants to log a workout, log a meal, or add to Today's Plan, "
+                "you MUST call the appropriate tool (log_workout, log_meal, or update_daily_plan) with realistic estimates.\n"
+                f"Live Health Context: {json.dumps(ctx, ensure_ascii=False)}\n"
+                f"User Long-Term Memory: {mem_text}\n"
+                f"Active Module: {context_module.value}"
+            )
+            history = await self._chat_repo.list_messages(session_id, limit=10)
+            messages_payload: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+            for h in history:
+                if h.role in (ChatRole.USER, ChatRole.ASSISTANT):
+                    messages_payload.append({"role": h.role.value, "content": h.content})
+
+            llm_result = await self._llm.chat_with_tools(messages_payload, self._tools.openai_schemas())
+            tool_calls = llm_result.get("tool_calls") or []
+
+            if tool_calls:
+                first_call = tool_calls[0]
+                fn_name = first_call.get("function", {}).get("name", "")
+                raw_args = first_call.get("function", {}).get("arguments", "{}")
+                try:
+                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except json.JSONDecodeError:
+                    parsed_args = {}
+
+                if fn_name in self._tools.list_names():
+                    tool_res = await self._tools.get(fn_name).execute(user_id, session_id, parsed_args)
+                    confirm_prompt = (
+                        f"You just queued a pending action ({fn_name}): {json.dumps(tool_res.data, ensure_ascii=False)}. "
+                        "Write a concise, friendly 1-2 sentence confirmation message in the user's language asking them to confirm."
+                    )
+                    full_parts: list[str] = []
+                    async for delta in self._llm.stream_text(
+                        [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_message},
+                            {"role": "system", "content": confirm_prompt},
+                        ]
+                    ):
+                        full_parts.append(delta)
+                        yield AgentEvent("text_delta", {"delta": delta})
+
+                    final_text = "".join(full_parts) or tool_res.summary
+                    action_type_map = {
+                        "log_workout": ActionType.LOG_WORKOUT.value,
+                        "log_meal": ActionType.LOG_MEAL.value,
+                        "update_daily_plan": ActionType.UPDATE_PLAN.value,
+                    }
+                    yield AgentEvent(
+                        "action_card",
+                        {
+                            "action_id": tool_res.pending_action_id,
+                            "action_type": action_type_map.get(fn_name, ActionType.LOG_WORKOUT.value),
+                            "status": "pending",
+                            "summary": tool_res.summary,
+                            "payload": tool_res.data,
+                        },
+                    )
+                    quick_replies = (
+                        ["How are my rings today?", "Suggest a 30 min workout"]
+                        if en
+                        else ["我今天三环怎么样？", "推荐 30 分钟运动"]
+                    )
+                    yield AgentEvent("quick_replies", {"items": quick_replies})
+                    await self._chat_repo.add_message(
+                        ChatMessage.create(
+                            session_id=session_id,
+                            role=ChatRole.ASSISTANT,
+                            content=final_text,
+                            action_id=UUID(tool_res.pending_action_id) if tool_res.pending_action_id else None,
+                        )
+                    )
+                    yield AgentEvent("done", {})
+                    return
+
+            # No tool call: stream live contextual reply
+            direct_content = llm_result.get("content") or ""
+            if direct_content:
+                for idx in range(0, len(direct_content), 16):
+                    yield AgentEvent("text_delta", {"delta": direct_content[idx : idx + 16]})
+                final_text = direct_content
+            else:
+                full_parts = []
+                async for delta in self._llm.stream_text(
+                    [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_message}]
+                ):
+                    full_parts.append(delta)
+                    yield AgentEvent("text_delta", {"delta": delta})
+                final_text = "".join(full_parts)
+
+            quick_replies = (
+                ["Log a 20 min evening walk", "How are my macros today?", "Why is my HRV lower?"]
+                if en
+                else ["记录 20 分钟晚间散步", "我今天营养达标吗？", "今天适合做什么运动？"]
+            )
+            yield AgentEvent("quick_replies", {"items": quick_replies})
+            await self._chat_repo.add_message(
+                ChatMessage.create(session_id=session_id, role=ChatRole.ASSISTANT, content=final_text)
+            )
+            yield AgentEvent("done", {})
+            return
+
+        # 5. Offline Mock Fallback Path (Regex Intent Routing when LLM_PROVIDER=mock)
         lowered = user_message.lower()
         has_log_verb = any(v in lowered for v in self.LOG_VERBS)
         has_workout = any(k in lowered for k in self.WORKOUT_KEYWORDS)

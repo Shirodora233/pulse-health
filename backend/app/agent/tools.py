@@ -31,6 +31,9 @@ class BaseTool(ABC):
     description: str
     requires_confirmation: bool = False
 
+    def openai_schema(self) -> dict[str, Any] | None:
+        return None
+
     @abstractmethod
     async def execute(self, user_id: UUID, session_id: UUID, args: dict[str, Any]) -> ToolResult: ...
 
@@ -41,6 +44,29 @@ class LogWorkoutTool(BaseTool):
     name: str = "log_workout"
     description: str = "Queue a workout activity for user confirmation before saving."
     requires_confirmation: bool = True
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Queue a user's workout or physical activity for confirmation before logging.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Short workout title in user's language"},
+                        "category": {
+                            "type": "string",
+                            "enum": ["walk", "brisk_walk", "run", "cycling", "yoga", "stretch", "recovery", "strength", "hiit", "swim"],
+                        },
+                        "duration_min": {"type": "integer", "description": "Duration in minutes"},
+                        "calories_kcal": {"type": "number", "description": "Optional estimated active calories burned"},
+                        "distance_km": {"type": "number", "description": "Optional distance in km"},
+                    },
+                    "required": ["title", "category", "duration_min"],
+                },
+            },
+        }
 
     def __init__(
         self,
@@ -95,6 +121,28 @@ class LogMealTool(BaseTool):
     name: str = "log_meal"
     description: str = "Queue a meal intake record with macros for user confirmation."
     requires_confirmation: bool = True
+
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Queue a meal or food item with estimated calories and macros for user confirmation.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Meal title in user's language"},
+                        "meal_type": {"type": "string", "enum": ["breakfast", "lunch", "dinner", "snack", "meal"]},
+                        "calories_kcal": {"type": "number"},
+                        "protein_g": {"type": "number"},
+                        "fat_g": {"type": "number"},
+                        "carbs_g": {"type": "number"},
+                        "fiber_g": {"type": "number"},
+                    },
+                    "required": ["title", "calories_kcal", "protein_g", "fat_g", "carbs_g"],
+                },
+            },
+        }
 
     def __init__(self, action_repo: BasePendingActionRepository) -> None:
         self._action_repo = action_repo
@@ -200,6 +248,26 @@ class UpdateDailyPlanTool(BaseTool):
     description: str = "Propose an updated Today's Plan item for user confirmation."
     requires_confirmation: bool = True
 
+    def openai_schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": "Propose adding a new Today's Plan item for fitness or food.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "module": {"type": "string", "enum": ["fitness", "food"]},
+                        "title": {"type": "string"},
+                        "subtitle": {"type": "string"},
+                        "target_value": {"type": "number"},
+                        "unit": {"type": "string"},
+                    },
+                    "required": ["module", "title", "subtitle", "target_value", "unit"],
+                },
+            },
+        }
+
     def __init__(self, action_repo: BasePendingActionRepository) -> None:
         self._action_repo = action_repo
 
@@ -243,3 +311,11 @@ class ToolRegistry:
 
     def list_names(self) -> list[str]:
         return list(self._tools.keys())
+
+    def openai_schemas(self) -> list[dict[str, Any]]:
+        schemas: list[dict[str, Any]] = []
+        for tool in self._tools.values():
+            schema = tool.openai_schema()
+            if schema:
+                schemas.append(schema)
+        return schemas

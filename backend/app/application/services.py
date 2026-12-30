@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date, datetime, timedelta, timezone
 from statistics import mean
 from typing import Any
@@ -8,14 +10,16 @@ from uuid import UUID, uuid4
 from app.core.security import JwtTokenService, PasswordHasher
 from app.domain.entities import (
     DailyPlanItem,
+    HealthInsight,
     HealthProfile,
     MealLog,
     MemoryEntry,
     User,
     WorkoutLog,
 )
-from app.domain.enums import MemoryCategory, MetricType, ModuleType
+from app.domain.enums import InsightSeverity, MemoryCategory, MetricType, ModuleType
 from app.domain.repositories import (
+    BaseInsightRepository,
     BaseLLMProvider,
     BaseMealRepository,
     BaseMemoryRepository,
@@ -271,6 +275,86 @@ class ProfileService:
         return await self._user_repo.update_user_and_profile(user, profile)
 
 
+class AIInsightGenerator:
+    """Pure OOP service generating cached AI insights for Overview, Fitness, and Food."""
+
+    def __init__(
+        self,
+        llm: BaseLLMProvider,
+        insight_repo: BaseInsightRepository,
+        memory_repo: BaseMemoryRepository,
+    ) -> None:
+        self._llm = llm
+        self._insight_repo = insight_repo
+        self._memory_repo = memory_repo
+
+    async def generate_or_get(
+        self,
+        user_id: UUID,
+        target_date: date,
+        module: ModuleType,
+        locale: str,
+        facts: dict[str, Any],
+        fallback_severity: InsightSeverity,
+        fallback_headline: str,
+        fallback_body: str,
+    ) -> tuple[InsightSeverity, str, str]:
+        if not self._llm.is_live:
+            return fallback_severity, fallback_headline, fallback_body
+
+        hash_input = json.dumps(
+            {"module": module.value, "locale": locale, "facts": facts},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        data_hash = hashlib.sha256(hash_input.encode("utf-8")).hexdigest()[:32]
+
+        cached = await self._insight_repo.get_cached(user_id, target_date, module)
+        if cached and cached.data_hash == data_hash:
+            return cached.severity, cached.headline, cached.body
+
+        memories = await self._memory_repo.list_all(user_id)
+        mem_summary = "; ".join(m.content for m in memories[:5]) or "None"
+        lang_instruction = "English" if locale.startswith("en") else "Simplified Chinese (简体中文)"
+
+        system_prompt = (
+            f"You are Pulse Health AI generating a short dashboard insight for the '{module.value}' screen in {lang_instruction}. "
+            "Never give medical diagnoses. Be warm, concrete, and reference actual numbers from the facts. "
+            'Return strict JSON with keys: severity ("watch"|"info"|"positive"), '
+            "headline (2-5 words short title), body (1-2 concise sentences, max 110 chars in Chinese or 180 chars in English)."
+        )
+        user_prompt = (
+            f"Health Facts: {json.dumps(facts, ensure_ascii=False)}\n"
+            f"User Long-Term Memory: {mem_summary}"
+        )
+
+        try:
+            result = await self._llm.complete_json(system_prompt, user_prompt)
+            sev_raw = str(result.get("severity", fallback_severity.value)).lower()
+            severity = (
+                InsightSeverity(sev_raw)
+                if sev_raw in {s.value for s in InsightSeverity}
+                else fallback_severity
+            )
+            headline = str(result.get("headline") or fallback_headline).strip()[:80]
+            body = str(result.get("body") or fallback_body).strip()[:320]
+            await self._insight_repo.save(
+                HealthInsight(
+                    id=uuid4(),
+                    user_id=user_id,
+                    insight_date=target_date,
+                    module=module,
+                    severity=severity,
+                    headline=headline,
+                    body=body,
+                    data_hash=data_hash,
+                )
+            )
+            return severity, headline, body
+        except Exception:
+            return fallback_severity, fallback_headline, fallback_body
+
+
 class HealthDashboardService:
     """Aggregates Insights, Fitness, Food Intake, and handles manual CRUD & plans."""
 
@@ -285,6 +369,7 @@ class HealthDashboardService:
         nutrition_eval: NutritionBalanceEvaluator,
         anomaly_detector: AnomalyDetector,
         calorie_estimator: CalorieEstimator,
+        ai_insights: AIInsightGenerator | None = None,
     ) -> None:
         self._user_repo = user_repo
         self._vital_repo = vital_repo
@@ -295,6 +380,7 @@ class HealthDashboardService:
         self._nutrition_eval = nutrition_eval
         self._anomaly = anomaly_detector
         self._estimator = calorie_estimator
+        self._ai_insights = ai_insights
 
     async def get_overview(self, user_id: UUID, target_date: date, locale: str) -> dict[str, Any]:
         user = await self._user_repo.get_by_id(user_id)
@@ -310,6 +396,23 @@ class HealthDashboardService:
         macros = self._nutrition_eval.aggregate(meals)
         heart = self._anomaly.build_heart_summary(day_vitals, baseline_vitals)
         severity, headline, body = self._anomaly.build_overview_insight(heart, rings, locale=locale)
+        if self._ai_insights:
+            severity, headline, body = await self._ai_insights.generate_or_get(
+                user_id=user_id,
+                target_date=target_date,
+                module=ModuleType.OVERVIEW,
+                locale=locale,
+                facts={
+                    "heart": heart.to_dict(),
+                    "rings": rings.to_dict(),
+                    "steps": steps,
+                    "calories_in": macros.calories_kcal,
+                    "calorie_goal": goals.calorie_goal_kcal,
+                },
+                fallback_severity=severity,
+                fallback_headline=headline,
+                fallback_body=body,
+            )
 
         baseline_steps = [v.value for v in baseline_vitals if v.metric_type == MetricType.STEPS]
         avg_steps = int(round(mean(baseline_steps))) if baseline_steps else 4820
@@ -375,6 +478,25 @@ class HealthDashboardService:
                 + ("核心锻炼目标已达成！" if rem_ex == 0 else f"再来一次 {rem_ex} 分钟快走即可闭合锻炼环。")
             )
 
+        if self._ai_insights:
+            _, summary_title, summary_body = await self._ai_insights.generate_or_get(
+                user_id=user_id,
+                target_date=target_date,
+                module=ModuleType.FITNESS,
+                locale=locale,
+                facts={
+                    "rings": rings.to_dict(),
+                    "steps": steps,
+                    "steps_goal": goals.steps_goal,
+                    "hrv_ms": heart.latest_hrv_ms,
+                    "hrv_delta_ms": heart.hrv_delta_ms,
+                    "workouts": [w.title for w in workouts],
+                },
+                fallback_severity=InsightSeverity.INFO,
+                fallback_headline=summary_title,
+                fallback_body=summary_body,
+            )
+
         return {
             "date": target_date.isoformat(),
             "rings": rings.to_dict(),
@@ -397,6 +519,23 @@ class HealthDashboardService:
         title, body = self._nutrition_eval.summarize(
             totals, goals, user.display_name if user else "User", locale=locale
         )
+        if self._ai_insights:
+            _, title, body = await self._ai_insights.generate_or_get(
+                user_id=user_id,
+                target_date=target_date,
+                module=ModuleType.FOOD,
+                locale=locale,
+                facts={
+                    "display_name": user.display_name if user else "User",
+                    "totals": totals.to_dict(),
+                    "calorie_goal": goals.calorie_goal_kcal,
+                    "protein_goal_g": goals.protein_goal_g,
+                    "meals": [m.title for m in meals],
+                },
+                fallback_severity=InsightSeverity.INFO,
+                fallback_headline=title,
+                fallback_body=body,
+            )
 
         return {
             "date": target_date.isoformat(),
