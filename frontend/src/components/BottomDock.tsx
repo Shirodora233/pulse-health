@@ -3,14 +3,19 @@
 import React, { useRef, useState } from "react";
 import { ArrowUp, Camera, Heart, Mic, Moon, Sparkles, Zap } from "lucide-react";
 import { ActivityRingsSVG, MacroRingSVG } from "./Rings";
+import { ProactiveSuggestionCard } from "./ProactiveSuggestionCard";
 import { getDict } from "@/lib/i18n";
-import type { Locale, OverviewResponse, TabView } from "@/lib/types";
+import type { Locale, OverviewResponse, ProactiveSuggestion, TabView } from "@/lib/types";
 
 interface BottomDockProps {
   activeTab: TabView;
   overview: OverviewResponse | null;
   locale: Locale;
   isOpeningChat?: boolean;
+  proactiveSuggestion?: ProactiveSuggestion | null;
+  onAcceptSuggestion?: () => Promise<void>;
+  onDiscussSuggestion?: () => void;
+  onDismissSuggestion?: () => void;
   onSelectTab: (tab: TabView) => void;
   onOpenChat: () => void;
   onQuickSend: (text: string, imageFile?: File | null) => void;
@@ -22,6 +27,10 @@ export function BottomDock({
   overview,
   locale,
   isOpeningChat = false,
+  proactiveSuggestion = null,
+  onAcceptSuggestion,
+  onDiscussSuggestion,
+  onDismissSuggestion,
   onSelectTab,
   onOpenChat,
   onQuickSend,
@@ -73,6 +82,22 @@ export function BottomDock({
   return (
     <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none">
       <div className="max-w-[430px] mx-auto px-3 pb-3 pt-2 bg-gradient-to-t from-[var(--bg-page)] via-[var(--bg-page)]/95 to-transparent pointer-events-auto space-y-2.5">
+        {/* Proactive Agent Plan Suggestion Card (above floating AI search bar, swipe down to dismiss) */}
+        {proactiveSuggestion &&
+          proactiveSuggestion.should_propose &&
+          !isOpeningChat &&
+          onAcceptSuggestion &&
+          onDiscussSuggestion &&
+          onDismissSuggestion && (
+            <ProactiveSuggestionCard
+              suggestion={proactiveSuggestion}
+              locale={locale}
+              onAccept={onAcceptSuggestion}
+              onDiscuss={onDiscussSuggestion}
+              onDismiss={onDismissSuggestion}
+            />
+          )}
+
         {/* Floating AI Input Pill */}
         <form
           onSubmit={handleSubmit}

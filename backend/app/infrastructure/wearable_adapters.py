@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from app.domain.entities import VitalRecord
+from app.domain.entities import VitalRecord, WorkoutLog
 from app.domain.enums import MetricType
 from app.domain.repositories import BaseWearableAdapter
 
@@ -172,30 +172,51 @@ class FileImportAdapter(BaseWearableAdapter):
 
 
 class AppleHealthWebhookAdapter(BaseWearableAdapter):
-    """Reserved adapter for Apple Health Auto Export / iOS Shortcuts webhook payloads."""
+    """Adapter for Apple HealthKit / iOS App / Auto Export webhook payloads."""
 
     source_name: str = "apple_health_webhook"
 
     METRIC_MAP: dict[str, tuple[MetricType, str]] = {
         "heart_rate": (MetricType.HEART_RATE, "BPM"),
         "heart_rate_variability": (MetricType.HRV, "ms"),
+        "heart_rate_variability_sdnn": (MetricType.HRV, "ms"),
         "vo2_max": (MetricType.VO2_MAX, "mL/kg/min"),
         "step_count": (MetricType.STEPS, "steps"),
         "apple_stand_hour": (MetricType.STAND_HOUR, "hrs"),
+        "apple_stand_time": (MetricType.STAND_HOUR, "hrs"),
+        "active_energy_burned": (MetricType.ACTIVE_ENERGY, "kcal"),
+        "apple_exercise_time": (MetricType.EXERCISE_TIME, "min"),
+        "sleep_analysis": (MetricType.SLEEP_SCORE, "score"),
     }
 
     def parse_records(self, user_id: UUID, raw_payload: dict[str, Any]) -> list[VitalRecord]:
         metrics = raw_payload.get("data", {}).get("metrics", [])
         records: list[VitalRecord] = []
         for metric in metrics:
-            name = str(metric.get("name", "")).lower()
+            name = str(metric.get("name", "")).strip().lower()
             if name not in self.METRIC_MAP:
                 continue
             mtype, default_unit = self.METRIC_MAP[name]
+            units = str(metric.get("units", default_unit))
             for point in metric.get("data", []):
-                val = point.get("qty") or point.get("Avg") or point.get("value")
+                val = point.get("qty")
+                if val is None:
+                    val = point.get("Avg")
+                if val is None:
+                    val = point.get("value")
                 if val is None:
                     continue
+                numeric_val = float(val)
+                normalized_unit = units
+                if mtype == MetricType.SLEEP_SCORE and units.lower() in {"hr", "hrs", "hour", "hours"}:
+                    numeric_val = round(min(max((numeric_val / 8.0) * 100.0, 10.0), 100.0), 1)
+                    normalized_unit = "score"
+                elif mtype == MetricType.SLEEP_SCORE and units.lower() in {"min", "mins", "minute", "minutes"}:
+                    numeric_val = round(min(max((numeric_val / 480.0) * 100.0, 10.0), 100.0), 1)
+                    normalized_unit = "score"
+                elif name == "apple_stand_time" and units.lower() in {"min", "mins", "minute", "minutes"}:
+                    numeric_val = round(numeric_val / 60.0, 1)
+                    normalized_unit = "hrs"
                 date_str = point.get("date")
                 recorded_at = (
                     datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
@@ -206,13 +227,49 @@ class AppleHealthWebhookAdapter(BaseWearableAdapter):
                     VitalRecord.create(
                         user_id=user_id,
                         metric_type=mtype,
-                        value=float(val),
-                        unit=str(metric.get("units", default_unit)),
+                        value=numeric_val,
+                        unit=normalized_unit,
                         source=self.source_name,
                         recorded_at=recorded_at,
                     )
                 )
         return records
+
+    def parse_workouts(self, user_id: UUID, raw_payload: dict[str, Any]) -> list[WorkoutLog]:
+        workouts_raw = raw_payload.get("data", {}).get("workouts", [])
+        workouts: list[WorkoutLog] = []
+        for item in workouts_raw:
+            title = str(item.get("title") or item.get("name") or "Apple Health Workout").strip()
+            category = str(item.get("category") or "other").strip().lower()
+            duration_raw = item.get("duration_min")
+            if duration_raw is None and item.get("duration") is not None:
+                duration_raw = float(item["duration"]) / 60.0
+            duration_min = max(1, int(round(float(duration_raw or 1))))
+            calories = float(item.get("calories_kcal") or item.get("activeEnergyBurned") or 0.0)
+            distance_raw = item.get("distance_km")
+            distance_km = float(distance_raw) if distance_raw is not None else None
+            avg_bpm_raw = item.get("avg_bpm")
+            avg_bpm = int(round(float(avg_bpm_raw))) if avg_bpm_raw is not None else None
+            date_str = item.get("logged_at") or item.get("start_date") or item.get("start")
+            logged_at = (
+                datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
+                if date_str
+                else datetime.now(timezone.utc)
+            )
+            workouts.append(
+                WorkoutLog.create(
+                    user_id=user_id,
+                    title=title,
+                    category=category,
+                    duration_min=duration_min,
+                    calories_kcal=round(calories, 1),
+                    distance_km=round(distance_km, 2) if distance_km is not None else None,
+                    avg_bpm=avg_bpm,
+                    source=self.source_name,
+                    logged_at=logged_at,
+                )
+            )
+        return workouts
 
 
 class WearableAdapterRegistry:

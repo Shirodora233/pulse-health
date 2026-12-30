@@ -115,6 +115,21 @@ body {
   animation: chatThreadReveal 320ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
 }
 
+@keyframes suggestionRise {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-suggestion-rise {
+  animation: suggestionRise 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-insight-reveal,
   .animate-context-shrink,

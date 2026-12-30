@@ -243,6 +243,9 @@ class BaseWearableAdapter(ABC):
     @abstractmethod
     def parse_records(self, user_id: UUID, raw_payload: dict[str, Any]) -> list[VitalRecord]: ...
 
+    def parse_workouts(self, user_id: UUID, raw_payload: dict[str, Any]) -> list[WorkoutLog]:
+        return []
+
 
 class BaseFileStorage(ABC):
     """Abstraction for persisting uploaded meal images."""

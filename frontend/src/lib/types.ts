@@ -159,6 +159,25 @@ export interface MemoryItem {
   created_at: string;
 }
 
+export interface ProactiveSuggestion {
+  suggestion_id: string;
+  should_propose: boolean;
+  badge?: string;
+  title?: string;
+  reason?: string;
+  cta_label?: string;
+  proposed_action?: {
+    operation: "add" | "replace" | "toggle" | "delete" | "none";
+    module?: "fitness" | "food";
+    plan_id?: string | null;
+    target_title?: string | null;
+    title?: string;
+    subtitle?: string;
+    target_value?: number;
+    unit?: string;
+  };
+}
+
 export interface UserProfileResponse {
   id: string;
   email: string;

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent
+from app.agent.plan_advisor import ProactivePlanAdvisor
 from app.application.services import (
     AuthService,
     DataIngestionService,
@@ -26,6 +27,7 @@ from app.domain.repositories import (
     BaseUserRepository,
 )
 from app.presentation.schemas import (
+    ApplyProactivePlanRequest,
     ConfirmActionRequest,
     CreateChatSessionRequest,
     CreateMealRequest,
@@ -35,6 +37,7 @@ from app.presentation.schemas import (
     DemoAuthRequest,
     ImportDataRequest,
     LoginRequest,
+    ProactiveSuggestionRequest,
     ProfileUpdateRequest,
     RegisterRequest,
     SimulateDataRequest,
@@ -231,9 +234,15 @@ class ProfileController:
 class HealthController:
     """Class-based router for Insights, Fitness, Food Intake, and Daily Plans."""
 
-    def __init__(self, dashboard: HealthDashboardService, auth_dep: CurrentUserResolver) -> None:
+    def __init__(
+        self,
+        dashboard: HealthDashboardService,
+        auth_dep: CurrentUserResolver,
+        plan_advisor: ProactivePlanAdvisor | None = None,
+    ) -> None:
         self._dashboard = dashboard
         self._auth_dep = auth_dep
+        self._plan_advisor = plan_advisor
 
     @staticmethod
     def _parse_date(date_str: str | None) -> date:
@@ -359,6 +368,37 @@ class HealthController:
             if not item:
                 raise HTTPException(status_code=404, detail="Plan item not found")
             return item
+
+        @router.post("/plans/proactive-suggestion")
+        async def _proactive_suggestion(
+            body: ProactiveSuggestionRequest,
+            accept_language: str | None = Header(default=None),
+            user: User = Depends(auth_dep),
+        ) -> dict[str, Any]:
+            if not self._plan_advisor:
+                return {"should_propose": False}
+            locale = accept_language or user.locale
+            return await self._plan_advisor.evaluate(
+                user_id=user.id,
+                target_date=self._parse_date(body.date),
+                active_module=body.module,
+                local_time_str=body.local_time,
+                locale=locale,
+                force_refresh=body.force_refresh,
+            )
+
+        @router.post("/plans/proactive-apply")
+        async def _proactive_apply(
+            body: ApplyProactivePlanRequest,
+            user: User = Depends(auth_dep),
+        ) -> dict[str, Any]:
+            if not self._plan_advisor:
+                raise HTTPException(status_code=503, detail="Plan advisor unavailable")
+            return await self._plan_advisor.apply_proposed_action(
+                user_id=user.id,
+                target_date=self._parse_date(body.date),
+                action_payload=body.proposed_action,
+            )
 
         return router
 
@@ -543,7 +583,6 @@ class DataController:
         async def _webhook(
             payload: dict[str, Any], user: User = Depends(auth_dep)
         ) -> dict[str, Any]:
-            count = await self._ingestion.ingest(user.id, "apple_health_webhook", payload)
-            return {"ingested_records": count}
+            return await self._ingestion.ingest_wearable(user.id, "apple_health_webhook", payload)
 
         return router

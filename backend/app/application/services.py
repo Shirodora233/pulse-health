@@ -873,17 +873,75 @@ class DataIngestionService:
         vital_repo: BaseVitalRepository,
         adapter_registry: WearableAdapterRegistry,
         demo_seeder: DemoSeedService,
+        workout_repo: BaseWorkoutRepository | None = None,
     ) -> None:
         self._vital_repo = vital_repo
         self._adapters = adapter_registry
         self._seeder = demo_seeder
+        self._workout_repo = workout_repo
 
     async def simulate(self, user_id: UUID, scenario: str = "hrv_watch") -> dict[str, int]:
         return await self._seeder.seed_user_data(user_id, scenario=scenario, clear_existing=True)
 
     async def ingest(self, user_id: UUID, source_name: str, raw_payload: dict[str, Any]) -> int:
+        result = await self.ingest_wearable(user_id, source_name, raw_payload)
+        return result["ingested_records"]
+
+    async def ingest_wearable(
+        self, user_id: UUID, source_name: str, raw_payload: dict[str, Any]
+    ) -> dict[str, int]:
         adapter = self._adapters.get(source_name)
         records = adapter.parse_records(user_id, raw_payload)
+        workouts = adapter.parse_workouts(user_id, raw_payload)
+
+        skipped_duplicates = 0
+        new_records = records
         if records:
-            await self._vital_repo.add_many(records)
-        return len(records)
+            dates = [self._to_utc(r.recorded_at).date() for r in records]
+            existing = await self._vital_repo.list_by_range(user_id, min(dates), max(dates))
+            existing_keys = {self._vital_dedup_key(r) for r in existing}
+            deduped: list[VitalRecord] = []
+            for rec in records:
+                key = self._vital_dedup_key(rec)
+                if key in existing_keys:
+                    skipped_duplicates += 1
+                    continue
+                existing_keys.add(key)
+                deduped.append(rec)
+            new_records = deduped
+            if new_records:
+                await self._vital_repo.add_many(new_records)
+
+        ingested_workouts = 0
+        if workouts and self._workout_repo is not None:
+            w_dates = [self._to_utc(w.logged_at).date() for w in workouts]
+            existing_w = await self._workout_repo.list_by_range(user_id, min(w_dates), max(w_dates))
+            existing_w_keys = {self._workout_dedup_key(w) for w in existing_w}
+            for workout in workouts:
+                w_key = self._workout_dedup_key(workout)
+                if w_key in existing_w_keys:
+                    skipped_duplicates += 1
+                    continue
+                existing_w_keys.add(w_key)
+                await self._workout_repo.create(workout)
+                ingested_workouts += 1
+
+        return {
+            "ingested_records": len(new_records),
+            "ingested_workouts": ingested_workouts,
+            "skipped_duplicates": skipped_duplicates,
+        }
+
+    @staticmethod
+    def _to_utc(dt: datetime) -> datetime:
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+    @classmethod
+    def _vital_dedup_key(cls, rec: VitalRecord) -> tuple[str, str, int, float]:
+        ts = int(cls._to_utc(rec.recorded_at).timestamp())
+        return (rec.metric_type.value, rec.source, ts, round(rec.value, 3))
+
+    @classmethod
+    def _workout_dedup_key(cls, w: WorkoutLog) -> tuple[str, str, int, int]:
+        ts = int(cls._to_utc(w.logged_at).timestamp())
+        return (w.source, w.title.strip().lower(), ts, w.duration_min)

@@ -224,6 +224,30 @@ export class PulseApiClient {
     return this.request(`/plans/${planId}/toggle`, { method: "PATCH" });
   }
 
+  async getProactiveSuggestion(payload: {
+    date: string;
+    module: string;
+    local_time: string;
+    force_refresh?: boolean;
+  }) {
+    return this.request("/plans/proactive-suggestion", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async applyProactivePlan(payload: {
+    date: string;
+    proposed_action: Record<string, unknown>;
+  }) {
+    return this.request("/plans/proactive-apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
   async getProfile(): Promise<UserProfileResponse> {
     return this.request("/profile");
   }

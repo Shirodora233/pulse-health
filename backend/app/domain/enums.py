@@ -9,6 +9,8 @@ class MetricType(str, Enum):
     VO2_MAX = "vo2_max"
     STEPS = "steps"
     STAND_HOUR = "stand_hour"
+    ACTIVE_ENERGY = "active_energy"
+    EXERCISE_TIME = "exercise_time"
     SLEEP_SCORE = "sleep_score"
     READINESS_SCORE = "readiness_score"
 

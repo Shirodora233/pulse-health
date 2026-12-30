@@ -31,14 +31,21 @@ class RingProgressCalculator:
         stand_values = [v.value for v in vitals if v.metric_type == MetricType.STAND_HOUR]
         stand_hrs = int(max(stand_values)) if stand_values else 0
 
+        active_energy_values = [v.value for v in vitals if v.metric_type == MetricType.ACTIVE_ENERGY]
+        hk_active_kcal = round(max(active_energy_values), 1) if active_energy_values else 0.0
+
+        exercise_time_values = [v.value for v in vitals if v.metric_type == MetricType.EXERCISE_TIME]
+        hk_exercise_min = int(round(max(exercise_time_values))) if exercise_time_values else 0
+
         # Steps also contribute passive active burn (~0.035 kcal/step) capped sensibly
         passive_kcal = round(steps * 0.035, 1)
-        total_move = round(workout_kcal + passive_kcal, 1)
+        total_move = round(max(workout_kcal + passive_kcal, hk_active_kcal), 1)
+        total_exercise = max(workout_min, hk_exercise_min)
 
         rings = ActivityRings(
             move_kcal=total_move,
             move_goal=goals.move_goal_kcal,
-            exercise_min=workout_min,
+            exercise_min=total_exercise,
             exercise_goal=goals.exercise_goal_min,
             stand_hrs=stand_hrs,
             stand_goal=goals.stand_goal_hrs,

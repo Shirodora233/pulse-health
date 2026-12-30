@@ -12,6 +12,7 @@ import type {
   Locale,
   MemoryItem,
   OverviewResponse,
+  ProactiveSuggestion,
   TabView,
   ThemeMode,
   UserProfileResponse,
@@ -44,6 +45,7 @@ export default function PulseHealthApp() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolStatusText, setToolStatusText] = useState<string | null>(null);
   const [isOpeningChat, setIsOpeningChat] = useState(false);
+  const [proactiveSuggestion, setProactiveSuggestion] = useState<ProactiveSuggestion | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -121,6 +123,31 @@ export default function PulseHealthApp() {
         locale: prof.locale,
         theme: prof.theme,
       });
+
+      // Fire non-blocking Agent proactive plan advisor (Agent autonomously decides whether to pop up)
+      const now = new Date();
+      const localTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      apiClient
+        .getProactiveSuggestion({
+          date: selectedDate,
+          module: "overview",
+          local_time: localTime,
+        })
+        .then((sug) => {
+          const typed = sug as ProactiveSuggestion;
+          if (!typed?.should_propose) {
+            setProactiveSuggestion(null);
+            return;
+          }
+          try {
+            const dismissed = sessionStorage.getItem("pulse_dismissed_suggestion");
+            if (dismissed === typed.suggestion_id) return;
+          } catch {
+            // Ignore storage errors
+          }
+          setProactiveSuggestion(typed);
+        })
+        .catch(() => {});
 
       // Fire non-blocking AI insight refreshes in background so page renders immediately
       if (ov.insight.needs_ai_refresh) {
@@ -602,6 +629,49 @@ export default function PulseHealthApp() {
           overview={overview}
           locale={locale}
           isOpeningChat={isOpeningChat}
+          proactiveSuggestion={proactiveSuggestion}
+          onAcceptSuggestion={async () => {
+            if (!proactiveSuggestion?.proposed_action) return;
+            await apiClient.applyProactivePlan({
+              date: selectedDate,
+              proposed_action: proactiveSuggestion.proposed_action as Record<string, unknown>,
+            });
+            try {
+              sessionStorage.setItem("pulse_dismissed_suggestion", proactiveSuggestion.suggestion_id);
+            } catch {
+              // Ignore
+            }
+            setProactiveSuggestion(null);
+            await refreshAllData();
+            showToast(
+              locale === "en-US"
+                ? `Plan updated: ${proactiveSuggestion.proposed_action.title ?? "Done"} ✓`
+                : `已采纳并更新计划：${proactiveSuggestion.proposed_action.title ?? "完成"} ✓`
+            );
+          }}
+          onDiscussSuggestion={() => {
+            const s = proactiveSuggestion;
+            setProactiveSuggestion(null);
+            if (s) {
+              sendChatMessage(
+                locale === "en-US"
+                  ? `Let's discuss your suggestion: "${s.title}" — ${s.reason}`
+                  : `关于你刚才的建议「${s.title}」（${s.reason}），我们聊聊怎么调整更合适？`,
+                null,
+                activeTab === "fitness" ? "fitness" : activeTab === "food" ? "food" : "overview"
+              );
+            }
+          }}
+          onDismissSuggestion={() => {
+            if (proactiveSuggestion) {
+              try {
+                sessionStorage.setItem("pulse_dismissed_suggestion", proactiveSuggestion.suggestion_id);
+              } catch {
+                // Ignore
+              }
+            }
+            setProactiveSuggestion(null);
+          }}
           onSelectTab={setActiveTab}
           onOpenChat={openChatWithTransition}
           onQuickSend={(text, img) => sendChatMessage(text, img)}

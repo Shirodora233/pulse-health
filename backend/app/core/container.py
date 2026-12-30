@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent, MemoryManager
+from app.agent.plan_advisor import ProactivePlanAdvisor
 from app.agent.plan_linker import PlanLogLinker
 from app.agent.tools import (
     GetDailyPlansTool,
@@ -182,7 +183,7 @@ class DIContainer:
             self.plan_linker,
         )
         self.ingestion_service = DataIngestionService(
-            self.vital_repo, self.wearable_registry, self.demo_seeder
+            self.vital_repo, self.wearable_registry, self.demo_seeder, self.workout_repo
         )
 
         # Presentation Controllers
@@ -193,7 +194,21 @@ class DIContainer:
         self.profile_controller = ProfileController(
             self.profile_service, self.memory_repo, self.user_resolver
         )
-        self.health_controller = HealthController(self.dashboard_service, self.user_resolver)
+        self.plan_advisor = ProactivePlanAdvisor(
+            self.llm_provider,
+            self.user_repo,
+            self.vital_repo,
+            self.workout_repo,
+            self.meal_repo,
+            self.plan_repo,
+            self.memory_repo,
+            self.ring_calc,
+            self.nutrition_eval,
+            self.anomaly_detector,
+        )
+        self.health_controller = HealthController(
+            self.dashboard_service, self.user_resolver, self.plan_advisor
+        )
         self.chat_controller = ChatController(
             self.health_agent,
             self.action_manager,

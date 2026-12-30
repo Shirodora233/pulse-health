@@ -118,3 +118,15 @@ class ImportDataRequest(BaseModel):
 class CreateMemoryRequest(BaseModel):
     category: str = Field(default="preference")
     content: str = Field(min_length=1, max_length=240)
+
+
+class ProactiveSuggestionRequest(BaseModel):
+    date: str | None = None
+    module: str = Field(default="overview")
+    local_time: str = Field(default="12:00")
+    force_refresh: bool = Field(default=False)
+
+
+class ApplyProactivePlanRequest(BaseModel):
+    date: str | None = None
+    proposed_action: dict[str, Any]
