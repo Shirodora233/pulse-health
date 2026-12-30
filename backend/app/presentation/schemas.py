@@ -113,3 +113,8 @@ class ImportDataRequest(BaseModel):
     format: str = Field(default="json")
     content: str | None = None
     records: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CreateMemoryRequest(BaseModel):
+    category: str = Field(default="preference")
+    content: str = Field(min_length=1, max_length=240)

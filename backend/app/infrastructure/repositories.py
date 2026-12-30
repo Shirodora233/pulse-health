@@ -851,6 +851,17 @@ class SqlAlchemyMemoryRepository(SqlAlchemyRepositoryBase, BaseMemoryRepository)
             await session.commit()
             return entry
 
+    async def update(self, entry: MemoryEntry) -> MemoryEntry:
+        async with self._session_factory() as session:
+            row = await session.get(MemoryEntryModel, str(entry.id))
+            if row and row.user_id == str(entry.user_id):
+                row.category = entry.category.value
+                row.content = entry.content
+                row.embedding_json = entry.embedding
+                row.confidence = entry.confidence
+                await session.commit()
+            return entry
+
     async def list_all(self, user_id: UUID) -> list[MemoryEntry]:
         async with self._session_factory() as session:
             stmt = (

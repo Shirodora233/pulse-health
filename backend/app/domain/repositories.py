@@ -190,6 +190,9 @@ class BaseMemoryRepository(ABC):
     async def create(self, entry: MemoryEntry) -> MemoryEntry: ...
 
     @abstractmethod
+    async def update(self, entry: MemoryEntry) -> MemoryEntry: ...
+
+    @abstractmethod
     async def list_all(self, user_id: UUID) -> list[MemoryEntry]: ...
 
     @abstractmethod

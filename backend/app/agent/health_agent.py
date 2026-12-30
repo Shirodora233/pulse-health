@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
@@ -52,6 +53,9 @@ class MemoryManager:
         return await self._memory_repo.search_similar(user_id, embedding, top_k=top_k)
 
     async def maybe_extract_and_save(self, user_id: UUID, user_text: str) -> MemoryEntry | None:
+        """Offline/mock regex fallback used when no live LLM is configured."""
+        if self._llm.is_live:
+            return None
         for category, pattern in self.MEMORY_TRIGGERS:
             if re.search(pattern, user_text, flags=re.IGNORECASE):
                 existing = await self._memory_repo.list_all(user_id)
@@ -66,6 +70,79 @@ class MemoryManager:
                 )
                 return await self._memory_repo.create(entry)
         return None
+
+    def schedule_background_extraction(
+        self, user_id: UUID, user_text: str, assistant_text: str
+    ) -> None:
+        """Non-blocking background AI memory distillation and conflict resolution."""
+        if not self._llm.is_live or not user_text.strip():
+            return
+        asyncio.create_task(self.extract_and_reconcile(user_id, user_text, assistant_text))
+
+    async def extract_and_reconcile(
+        self, user_id: UUID, user_text: str, assistant_text: str = ""
+    ) -> list[dict[str, Any]]:
+        """Uses live LLM to distill atomic durable facts and add/update/delete against existing memories."""
+        if not self._llm.is_live or not user_text.strip():
+            return []
+
+        existing = await self._memory_repo.list_all(user_id)
+        existing_map = {str(e.id): e for e in existing}
+        existing_json = [
+            {"id": str(e.id), "category": e.category.value, "content": e.content}
+            for e in existing[:30]
+        ]
+
+        system_prompt = (
+            "You are a long-term health memory curator. Analyze the user's latest message and extract ONLY "
+            "durable, reusable personal facts (dietary preferences, allergies, injuries/physical limits, "
+            "fitness/nutrition goals, daily routines). "
+            "Ignore transient chit-chat, greetings, one-off meal/workout logs, or simple data queries. "
+            "Compare against Existing Memories: "
+            "- Use action 'add' for a genuinely new durable fact (concise atomic sentence in the user's language, max 80 chars). "
+            "- Use action 'update' with the existing 'id' if the new fact refines or contradicts an existing memory (e.g. switching from fat loss to muscle gain). "
+            "- Use action 'delete' with the existing 'id' if the user says a past condition/goal no longer applies. "
+            "- Return {\"operations\": []} if nothing durable should be saved.\n"
+            'Return STRICT JSON: {"operations":[{"action":"add|update|delete","id":"optional","category":"preference|allergy|injury|goal|routine","content":"atomic fact"}]}'
+        )
+        user_prompt = (
+            f"Existing Memories: {json.dumps(existing_json, ensure_ascii=False)}\n"
+            f"User Message: {user_text}\n"
+            f"Assistant Reply Context: {assistant_text[:300]}"
+        )
+
+        applied: list[dict[str, Any]] = []
+        try:
+            res = await self._llm.complete_json(system_prompt, user_prompt)
+            ops = res.get("operations") or []
+            valid_cats = {c.value for c in MemoryCategory}
+            for op in ops[:3]:
+                action = str(op.get("action", "")).lower()
+                cat_raw = str(op.get("category", "preference")).lower()
+                category = MemoryCategory(cat_raw) if cat_raw in valid_cats else MemoryCategory.PREFERENCE
+                content = str(op.get("content", "")).strip()[:200]
+                target_id = str(op.get("id") or "").strip()
+
+                if action == "add" and content:
+                    if any(e.content == content for e in existing):
+                        continue
+                    emb = await self._llm.embed_text(content)
+                    entry = MemoryEntry.create(user_id, category, content, emb)
+                    await self._memory_repo.create(entry)
+                    applied.append({"action": "add", "id": str(entry.id), "content": content})
+                elif action == "update" and target_id in existing_map and content:
+                    entry = existing_map[target_id]
+                    entry.category = category
+                    entry.content = content
+                    entry.embedding = await self._llm.embed_text(content)
+                    await self._memory_repo.update(entry)
+                    applied.append({"action": "update", "id": target_id, "content": content})
+                elif action == "delete" and target_id in existing_map:
+                    await self._memory_repo.delete(user_id, UUID(target_id))
+                    applied.append({"action": "delete", "id": target_id})
+        except Exception:
+            pass
+        return applied
 
 
 class ActionConfirmationManager:
@@ -566,6 +643,7 @@ class HealthAgent:
             await self._chat_repo.add_message(
                 ChatMessage.create(session_id=session_id, role=ChatRole.ASSISTANT, content=final_text)
             )
+            self._memory.schedule_background_extraction(user_id, user_message, final_text)
             if self._compactor:
                 await self._compactor.schedule_background_if_needed(user_id, session_id)
             yield AgentEvent("done", {})

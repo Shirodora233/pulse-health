@@ -16,8 +16,8 @@ from app.application.services import (
     ProfileService,
 )
 from app.core.security import JwtTokenService
-from app.domain.entities import ChatSession, User
-from app.domain.enums import ModuleType
+from app.domain.entities import ChatSession, MemoryEntry, User
+from app.domain.enums import MemoryCategory, ModuleType
 from app.domain.repositories import (
     BaseChatRepository,
     BaseFileStorage,
@@ -29,6 +29,7 @@ from app.presentation.schemas import (
     ConfirmActionRequest,
     CreateChatSessionRequest,
     CreateMealRequest,
+    CreateMemoryRequest,
     CreatePlanRequest,
     CreateWorkoutRequest,
     DemoAuthRequest,
@@ -176,6 +177,22 @@ class ProfileController:
         @router.get("/memories")
         async def _list_mem(user: User = Depends(auth_dep)) -> list[dict[str, Any]]:
             return await self.list_memories(user=user)
+
+        @router.post("/memories")
+        async def _create_mem(
+            body: CreateMemoryRequest, user: User = Depends(auth_dep)
+        ) -> dict[str, Any]:
+            valid_cats = {c.value for c in MemoryCategory}
+            cat = MemoryCategory(body.category) if body.category in valid_cats else MemoryCategory.PREFERENCE
+            entry = MemoryEntry.create(user.id, cat, body.content)
+            await self._memory_repo.create(entry)
+            return {
+                "id": str(entry.id),
+                "category": entry.category.value,
+                "content": entry.content,
+                "confidence": entry.confidence,
+                "created_at": entry.created_at.isoformat(),
+            }
 
         @router.delete("/memories/{memory_id}")
         async def _del_mem(memory_id: UUID, user: User = Depends(auth_dep)) -> dict[str, bool]:

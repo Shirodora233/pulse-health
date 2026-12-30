@@ -240,6 +240,14 @@ export class PulseApiClient {
     return this.request("/memories");
   }
 
+  async createMemory(category: string, content: string): Promise<MemoryItem> {
+    return this.request("/memories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category, content }),
+    });
+  }
+
   async deleteMemory(memoryId: string) {
     return this.request(`/memories/${memoryId}`, { method: "DELETE" });
   }

@@ -578,6 +578,10 @@ export default function PulseHealthApp() {
             await apiClient.updateProfile(payload);
             await refreshAllData();
           }}
+          onAddMemory={async (category, content) => {
+            await apiClient.createMemory(category, content);
+            await refreshAllData();
+          }}
           onDeleteMemory={async (id) => {
             await apiClient.deleteMemory(id);
             await refreshAllData();

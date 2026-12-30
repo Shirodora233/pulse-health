@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowLeft, Brain, Cpu, LogOut, Trash2 } from "lucide-react";
+import { ArrowLeft, Brain, Cpu, LogOut, Plus, Trash2 } from "lucide-react";
 import { getDict } from "@/lib/i18n";
 import type { Locale, MemoryItem, ThemeMode, UserProfileResponse } from "@/lib/types";
 
@@ -14,6 +14,7 @@ interface ProfileViewProps {
   onChangeLocale: (loc: Locale) => void;
   onChangeTheme: (mode: ThemeMode) => void;
   onSaveProfile: (payload: Record<string, unknown>) => Promise<void>;
+  onAddMemory: (category: string, content: string) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
   onSimulate: (scenario: string) => Promise<void>;
   onLogout: () => void;
@@ -28,6 +29,7 @@ export function ProfileView({
   onChangeLocale,
   onChangeTheme,
   onSaveProfile,
+  onAddMemory,
   onDeleteMemory,
   onSimulate,
   onLogout,
@@ -40,6 +42,9 @@ export function ProfileView({
   const [proteinGoal, setProteinGoal] = useState(String(profile.goals.protein_goal_g));
   const [savedNotice, setSavedNotice] = useState(false);
   const [simBusy, setSimBusy] = useState(false);
+  const [showAddMem, setShowAddMem] = useState(false);
+  const [memCategory, setMemCategory] = useState("preference");
+  const [memContent, setMemContent] = useState("");
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -223,10 +228,59 @@ export function ProfileView({
 
       {/* Agent Long-Term Memory */}
       <section className="rounded-[20px] bg-[var(--bg-card)] border border-[var(--border-subtle)] p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-bold">
-          <Brain className="w-4 h-4 text-[#FF375F]" />
-          {t.memorySection}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <Brain className="w-4 h-4 text-[#FF375F]" />
+            {t.memorySection}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddMem((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0068DA]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {locale === "en-US" ? "Add" : "添加记忆"}
+          </button>
         </div>
+
+        {showAddMem && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!memContent.trim()) return;
+              await onAddMemory(memCategory, memContent.trim());
+              setMemContent("");
+              setShowAddMem(false);
+            }}
+            className="rounded-xl bg-[var(--bg-card-soft)] p-3 space-y-2 border border-[var(--border-subtle)]"
+          >
+            <select
+              value={memCategory}
+              onChange={(e) => setMemCategory(e.target.value)}
+              className="w-full rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-xs border border-[var(--border-subtle)]"
+            >
+              <option value="preference">{locale === "en-US" ? "Preference" : "饮食/运动偏好 (preference)"}</option>
+              <option value="allergy">{locale === "en-US" ? "Allergy" : "过敏源/忌口 (allergy)"}</option>
+              <option value="injury">{locale === "en-US" ? "Injury" : "伤病/身体限制 (injury)"}</option>
+              <option value="goal">{locale === "en-US" ? "Goal" : "健康目标 (goal)"}</option>
+              <option value="routine">{locale === "en-US" ? "Routine" : "作息/日常习惯 (routine)"}</option>
+            </select>
+            <input
+              type="text"
+              required
+              value={memContent}
+              onChange={(e) => setMemContent(e.target.value)}
+              placeholder={locale === "en-US" ? "e.g. Allergic to peanuts" : "例如：对花生过敏，右膝不宜剧烈跳跃"}
+              className="w-full rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-xs border border-[var(--border-subtle)] outline-none"
+            />
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-[#0068DA] text-white py-1.5 text-xs font-semibold"
+            >
+              {t.confirmAction}
+            </button>
+          </form>
+        )}
         {memories.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)]">{t.noMemories}</p>
         ) : (
