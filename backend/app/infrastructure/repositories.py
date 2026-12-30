@@ -439,6 +439,13 @@ class SqlAlchemyMealRepository(SqlAlchemyRepositoryBase, BaseMealRepository):
 
 
 class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
+    async def get_by_id(self, user_id: UUID, plan_id: UUID) -> DailyPlanItem | None:
+        async with self._session_factory() as session:
+            row = await session.get(DailyPlanModel, str(plan_id))
+            if not row or row.user_id != str(user_id):
+                return None
+            return self._to_entity(row)
+
     async def list_by_date_and_module(
         self, user_id: UUID, plan_date: date, module: ModuleType
     ) -> list[DailyPlanItem]:
@@ -501,10 +508,42 @@ class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
                         unit=item.unit,
                         is_completed=item.is_completed,
                         sort_order=idx,
+                        linked_log_id=str(item.linked_log_id) if item.linked_log_id else None,
+                        linked_log_type=item.linked_log_type,
                     )
                 )
             await session.commit()
             return items
+
+    async def update(self, item: DailyPlanItem) -> DailyPlanItem:
+        async with self._session_factory() as session:
+            row = await session.get(DailyPlanModel, str(item.id))
+            if row and row.user_id == str(item.user_id):
+                row.title = item.title
+                row.subtitle = item.subtitle
+                row.target_value = item.target_value
+                row.unit = item.unit
+                row.is_completed = item.is_completed
+                row.linked_log_id = str(item.linked_log_id) if item.linked_log_id else None
+                row.linked_log_type = item.linked_log_type
+                await session.commit()
+            return item
+
+    async def unlink_by_log_id(self, user_id: UUID, log_id: UUID) -> None:
+        async with self._session_factory() as session:
+            stmt = select(DailyPlanModel).where(
+                and_(
+                    DailyPlanModel.user_id == str(user_id),
+                    DailyPlanModel.linked_log_id == str(log_id),
+                )
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+            for row in rows:
+                row.linked_log_id = None
+                row.linked_log_type = None
+                row.is_completed = False
+            if rows:
+                await session.commit()
 
     async def toggle(self, user_id: UUID, plan_id: UUID) -> DailyPlanItem | None:
         async with self._session_factory() as session:
@@ -533,6 +572,8 @@ class SqlAlchemyPlanRepository(SqlAlchemyRepositoryBase, BasePlanRepository):
             unit=row.unit,
             is_completed=row.is_completed,
             sort_order=row.sort_order,
+            linked_log_id=UUID(row.linked_log_id) if row.linked_log_id else None,
+            linked_log_type=row.linked_log_type,
         )
 
 

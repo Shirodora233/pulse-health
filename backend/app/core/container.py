@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
 from app.agent.health_agent import ActionConfirmationManager, HealthAgent, MemoryManager
+from app.agent.plan_linker import PlanLogLinker
 from app.agent.tools import (
     GetDailyPlansTool,
     GetRecentMealsTool,
@@ -124,12 +125,21 @@ class DIContainer:
                 GetDailyPlansTool(self.plan_repo),
             ]
         )
+        self.plan_linker = PlanLogLinker(
+            self.llm_provider,
+            self.plan_repo,
+            self.workout_repo,
+            self.meal_repo,
+            self.user_repo,
+            self.calorie_estimator,
+        )
         self.action_manager = ActionConfirmationManager(
             self.action_repo,
             self.workout_repo,
             self.meal_repo,
             self.plan_repo,
             self.guardrail,
+            self.plan_linker,
         )
         self.compactor = ConversationCompactor(self.chat_repo, self.llm_provider)
         self.health_agent = HealthAgent(
@@ -169,6 +179,7 @@ class DIContainer:
             self.anomaly_detector,
             self.calorie_estimator,
             self.ai_insight_generator,
+            self.plan_linker,
         )
         self.ingestion_service = DataIngestionService(
             self.vital_repo, self.wearable_registry, self.demo_seeder

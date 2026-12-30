@@ -132,6 +132,8 @@ class DailyPlanModel(ORMBase):
     unit: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    linked_log_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    linked_log_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class HealthInsightModel(ORMBase):
@@ -242,6 +244,12 @@ class DatabaseManager:
                 )
                 await conn.execute(
                     text("ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS compacted_before_at TIMESTAMPTZ")
+                )
+                await conn.execute(
+                    text("ALTER TABLE daily_plans ADD COLUMN IF NOT EXISTS linked_log_id VARCHAR(36)")
+                )
+                await conn.execute(
+                    text("ALTER TABLE daily_plans ADD COLUMN IF NOT EXISTS linked_log_type VARCHAR(16)")
                 )
 
     async def dispose(self) -> None:

@@ -301,7 +301,9 @@ export default function PulseHealthApp() {
   }
 
   async function handleConfirmAction(actionId: string) {
-    await apiClient.confirmAction(actionId);
+    const res = (await apiClient.confirmAction(actionId)) as {
+      created_record?: { linked_plan?: { plan_title: string } | null };
+    };
     setChatMessages((prev) =>
       prev.map((m) =>
         m.action_card?.action_id === actionId
@@ -310,7 +312,16 @@ export default function PulseHealthApp() {
       )
     );
     await refreshAllData();
-    showToast(t.confirmedBadge);
+    const matchedTitle = res?.created_record?.linked_plan?.plan_title;
+    if (matchedTitle) {
+      showToast(
+        locale === "en-US"
+          ? `Logged & completed plan: ${matchedTitle} ✓`
+          : `已记录，并自动完成今日计划：${matchedTitle} ✓`
+      );
+    } else {
+      showToast(t.confirmedBadge);
+    }
   }
 
   async function handleCancelAction(actionId: string) {
@@ -451,8 +462,17 @@ export default function PulseHealthApp() {
               await refreshAllData();
             }}
             onAddWorkout={async (payload) => {
-              await apiClient.createWorkout(payload);
+              const res = (await apiClient.createWorkout(payload)) as {
+                linked_plan?: { plan_title: string } | null;
+              };
               await refreshAllData();
+              if (res?.linked_plan?.plan_title) {
+                showToast(
+                  locale === "en-US"
+                    ? `Logged & completed plan: ${res.linked_plan.plan_title} ✓`
+                    : `已记录，并自动完成今日计划：${res.linked_plan.plan_title} ✓`
+                );
+              }
             }}
           />
         )}
@@ -468,8 +488,17 @@ export default function PulseHealthApp() {
               await refreshAllData();
             }}
             onAddMeal={async (payload) => {
-              await apiClient.createMeal(payload);
+              const res = (await apiClient.createMeal(payload)) as {
+                linked_plan?: { plan_title: string } | null;
+              };
               await refreshAllData();
+              if (res?.linked_plan?.plan_title) {
+                showToast(
+                  locale === "en-US"
+                    ? `Logged & completed plan: ${res.linked_plan.plan_title} ✓`
+                    : `已记录，并自动完成今日计划：${res.linked_plan.plan_title} ✓`
+                );
+              }
             }}
           />
         )}

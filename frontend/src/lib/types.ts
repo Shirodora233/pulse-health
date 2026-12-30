@@ -73,6 +73,8 @@ export interface PlanItem {
   target_value: number;
   unit: string;
   is_completed: boolean;
+  linked_log_id?: string | null;
+  linked_log_type?: string | null;
 }
 
 export interface WorkoutItem {

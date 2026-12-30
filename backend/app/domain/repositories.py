@@ -98,6 +98,9 @@ class BaseMealRepository(ABC):
 
 class BasePlanRepository(ABC):
     @abstractmethod
+    async def get_by_id(self, user_id: UUID, plan_id: UUID) -> DailyPlanItem | None: ...
+
+    @abstractmethod
     async def list_by_date_and_module(
         self, user_id: UUID, plan_date: date, module: ModuleType
     ) -> list[DailyPlanItem]: ...
@@ -111,6 +114,12 @@ class BasePlanRepository(ABC):
     async def replace_for_date_and_module(
         self, user_id: UUID, plan_date: date, module: ModuleType, items: list[DailyPlanItem]
     ) -> list[DailyPlanItem]: ...
+
+    @abstractmethod
+    async def update(self, item: DailyPlanItem) -> DailyPlanItem: ...
+
+    @abstractmethod
+    async def unlink_by_log_id(self, user_id: UUID, log_id: UUID) -> None: ...
 
     @abstractmethod
     async def toggle(self, user_id: UUID, plan_id: UUID) -> DailyPlanItem | None: ...

@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.agent.compactor import ConversationCompactor
 from app.agent.guardrail import SafetyGuardrail
+from app.agent.plan_linker import PlanLogLinker
 from app.agent.tools import ToolRegistry
 from app.domain.entities import (
     ChatMessage,
@@ -77,12 +78,14 @@ class ActionConfirmationManager:
         meal_repo: BaseMealRepository,
         plan_repo: BasePlanRepository,
         guardrail: SafetyGuardrail,
+        plan_linker: PlanLogLinker | None = None,
     ) -> None:
         self._action_repo = action_repo
         self._workout_repo = workout_repo
         self._meal_repo = meal_repo
         self._plan_repo = plan_repo
         self._guardrail = guardrail
+        self._plan_linker = plan_linker
 
     async def confirm(
         self, user_id: UUID, action_id: UUID, updated_payload: dict[str, Any] | None = None
@@ -111,12 +114,18 @@ class ActionConfirmationManager:
                 source="agent_confirmed",
             )
             await self._workout_repo.create(workout)
+            linked_plan = (
+                await self._plan_linker.match_and_link_workout(user_id, workout)
+                if self._plan_linker
+                else None
+            )
             created_record = {
                 "type": "workout",
                 "id": str(workout.id),
                 "title": workout.title,
                 "calories_kcal": workout.calories_kcal,
                 "duration_min": workout.duration_min,
+                "linked_plan": linked_plan,
             }
         elif action.action_type == ActionType.LOG_MEAL:
             meal = MealLog.create(
@@ -134,11 +143,17 @@ class ActionConfirmationManager:
                 items=list(p.get("items", [])),
             )
             await self._meal_repo.create(meal)
+            linked_plan = (
+                await self._plan_linker.match_and_link_meal(user_id, meal)
+                if self._plan_linker
+                else None
+            )
             created_record = {
                 "type": "meal",
                 "id": str(meal.id),
                 "title": meal.title,
                 "calories_kcal": meal.macros.calories_kcal,
+                "linked_plan": linked_plan,
             }
         elif action.action_type == ActionType.UPDATE_PLAN:
             op = str(p.get("operation", "add")).lower()

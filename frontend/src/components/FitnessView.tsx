@@ -141,8 +141,15 @@ export function FitnessView({
                   <Circle className="w-5 h-5 text-[var(--text-muted)] shrink-0" />
                 )}
                 <div>
-                  <div className={`text-[15px] font-semibold ${plan.is_completed ? "line-through text-[var(--text-muted)]" : ""}`}>
-                    {plan.title}
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[15px] font-semibold ${plan.is_completed ? "line-through text-[var(--text-muted)]" : ""}`}>
+                      {plan.title}
+                    </span>
+                    {plan.is_completed && plan.linked_log_id && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#34C759]/12 text-[#34C759]">
+                        {locale === "en-US" ? "Synced" : "已同步记录"}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-[var(--text-muted)]">{plan.subtitle}</div>
                 </div>

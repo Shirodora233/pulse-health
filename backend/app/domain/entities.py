@@ -193,6 +193,8 @@ class DailyPlanItem:
     unit: str
     is_completed: bool = False
     sort_order: int = 0
+    linked_log_id: UUID | None = None
+    linked_log_type: str | None = None
 
     def toggle(self) -> bool:
         self.is_completed = not self.is_completed

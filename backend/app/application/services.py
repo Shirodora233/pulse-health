@@ -7,6 +7,7 @@ from statistics import mean
 from typing import Any
 from uuid import UUID, uuid4
 
+from app.agent.plan_linker import PlanLogLinker
 from app.core.security import JwtTokenService, PasswordHasher
 from app.domain.entities import (
     DailyPlanItem,
@@ -394,6 +395,7 @@ class HealthDashboardService:
         anomaly_detector: AnomalyDetector,
         calorie_estimator: CalorieEstimator,
         ai_insights: AIInsightGenerator | None = None,
+        plan_linker: PlanLogLinker | None = None,
     ) -> None:
         self._user_repo = user_repo
         self._vital_repo = vital_repo
@@ -405,6 +407,7 @@ class HealthDashboardService:
         self._anomaly = anomaly_detector
         self._estimator = calorie_estimator
         self._ai_insights = ai_insights
+        self._plan_linker = plan_linker
 
     async def get_overview(self, user_id: UUID, target_date: date, locale: str) -> dict[str, Any]:
         user = await self._user_repo.get_by_id(user_id)
@@ -680,10 +683,20 @@ class HealthDashboardService:
             source="manual",
         )
         await self._workout_repo.create(workout)
-        return self._workout_to_dict(workout)
+        linked_plan = (
+            await self._plan_linker.match_and_link_workout(user_id, workout)
+            if self._plan_linker
+            else None
+        )
+        res = self._workout_to_dict(workout)
+        res["linked_plan"] = linked_plan
+        return res
 
     async def delete_workout(self, user_id: UUID, workout_id: UUID) -> bool:
-        return await self._workout_repo.delete(user_id, workout_id)
+        ok = await self._workout_repo.delete(user_id, workout_id)
+        if ok and self._plan_linker:
+            await self._plan_linker.on_log_deleted(user_id, workout_id)
+        return ok
 
     async def create_meal(self, user_id: UUID, payload: dict[str, Any]) -> dict[str, Any]:
         meal = MealLog.create(
@@ -701,13 +714,27 @@ class HealthDashboardService:
             items=list(payload.get("items", [])),
         )
         await self._meal_repo.create(meal)
-        return self._meal_to_dict(meal)
+        linked_plan = (
+            await self._plan_linker.match_and_link_meal(user_id, meal)
+            if self._plan_linker
+            else None
+        )
+        res = self._meal_to_dict(meal)
+        res["linked_plan"] = linked_plan
+        return res
 
     async def delete_meal(self, user_id: UUID, meal_id: UUID) -> bool:
-        return await self._meal_repo.delete(user_id, meal_id)
+        ok = await self._meal_repo.delete(user_id, meal_id)
+        if ok and self._plan_linker:
+            await self._plan_linker.on_log_deleted(user_id, meal_id)
+        return ok
 
     async def toggle_plan(self, user_id: UUID, plan_id: UUID) -> dict[str, Any] | None:
-        item = await self._plan_repo.toggle(user_id, plan_id)
+        item = (
+            await self._plan_linker.toggle_plan_with_sync(user_id, plan_id)
+            if self._plan_linker
+            else await self._plan_repo.toggle(user_id, plan_id)
+        )
         return self._plan_to_dict(item) if item else None
 
     @staticmethod
@@ -721,6 +748,8 @@ class HealthDashboardService:
             "target_value": item.target_value,
             "unit": item.unit,
             "is_completed": item.is_completed,
+            "linked_log_id": str(item.linked_log_id) if item.linked_log_id else None,
+            "linked_log_type": item.linked_log_type,
         }
 
     @staticmethod
